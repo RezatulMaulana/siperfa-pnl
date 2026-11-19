@@ -1,48 +1,32 @@
-﻿import { NextResponse } from "next/server";
-import { createConnection } from "node:net";
+﻿
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const result = await new Promise<{
-    ok: boolean;
-    message: string;
-  }>((resolve) => {
-    const socket = createConnection({
-      host: "gateway01.ap-northeast-1.prod.aws.tidbcloud.com",
-      port: 4000,
+  try {
+    const result = await prisma.$queryRaw<
+      Array<{ result: number }>
+    >`SELECT 1 AS result`;
+
+    return NextResponse.json({
+      ok: true,
+      message: "Prisma query successful",
+      result,
     });
+  } catch (error) {
+    const err = error as Error & { code?: string };
 
-    socket.setTimeout(7000);
-
-    socket.once("connect", () => {
-      socket.destroy();
-      resolve({
-        ok: true,
-        message: "TCP connection successful",
-      });
-    });
-
-    socket.once("timeout", () => {
-      socket.destroy();
-      resolve({
+    return NextResponse.json(
+      {
         ok: false,
-        message: "TCP connection timeout",
-      });
-    });
-
-    socket.once("error", (error) => {
-      socket.destroy();
-      resolve({
-        ok: false,
-        message: (error as NodeJS.ErrnoException).code ?? "Connection failed",
-      });
-    });
-  });
-
-  return NextResponse.json(result, {
-    status: result.ok ? 200 : 502,
-  });
+        errorName: err.name,
+        code: err.code ?? null,
+        message: err.message.slice(0, 500),
+      },
+      { status: 502 }
+    );
+  }
 }
-
