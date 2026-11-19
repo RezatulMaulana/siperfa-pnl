@@ -27,4 +27,5 @@ public/uploads/
 *.backup
 
 # Lindungi sertifikat koneksi database TiDB
-certs/
+certs/*
+!certs/isrgrootx1.pem
