@@ -1,34 +1,64 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { hash } from "bcryptjs";
 import { Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { verifyToken } from "@/lib/auth";
+import { getSessionUser } from "@/lib/session";
 
-const validRoles = ["ADMIN", "MAHASISWA", "DOSEN", "TEKNISI"] as const;
+export const dynamic = "force-dynamic";
 
-async function getAdmin() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
-
-  if (!token) return null;
-
-  const user = await verifyToken(token);
-
-  if (
-    !user ||
-    user.role !== "ADMIN" ||
-    typeof user.id !== "string"
-  ) {
-    return null;
-  }
-
-  return { id: user.id };
-}
+const validRoles = [
+  "ADMIN",
+  "MAHASISWA",
+  "DOSEN",
+  "TEKNISI",
+] as const;
 
 function errorResponse(message: string, status = 400) {
-  return NextResponse.json({ message }, { status });
+  return NextResponse.json(
+    { message },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
+}
+
+function successResponse(data: unknown, status = 200) {
+  return NextResponse.json(data, {
+    status,
+    headers: {
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+async function requireAdmin() {
+  const user = await getSessionUser();
+
+  if (!user) {
+    return {
+      user: null,
+      response: errorResponse(
+        "Silakan login terlebih dahulu.",
+        401
+      ),
+    };
+  }
+
+  if (user.role !== "ADMIN") {
+    return {
+      user: null,
+      response: errorResponse("Akses ditolak.", 403),
+    };
+  }
+
+  return {
+    user,
+    response: null,
+  };
 }
 
 async function readBody(
@@ -53,9 +83,12 @@ function readString(
   value: unknown,
   field: string,
   required = false
-) {
+): string {
   if (value === undefined || value === null) {
-    if (required) throw new Error(`${field} wajib diisi.`);
+    if (required) {
+      throw new Error(`${field} wajib diisi.`);
+    }
+
     return "";
   }
 
@@ -73,18 +106,27 @@ function readString(
 }
 
 function validateEmail(email: string) {
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
     throw new Error("Format email tidak valid.");
   }
 }
 
-function validateRole(role: string): role is (typeof validRoles)[number] {
-  return validRoles.includes(role as (typeof validRoles)[number]);
+function validateRole(
+  role: string
+): role is (typeof validRoles)[number] {
+  return validRoles.includes(
+    role as (typeof validRoles)[number]
+  );
 }
 
 function validationResponse(error: unknown) {
   return errorResponse(
-    error instanceof Error ? error.message : "Data tidak valid.",
+    error instanceof Error
+      ? error.message
+      : "Data tidak valid.",
     400
   );
 }
@@ -92,9 +134,11 @@ function validationResponse(error: unknown) {
 // GET: mengambil seluruh pengguna khusus Admin.
 export async function GET() {
   try {
-    const admin = await getAdmin();
+    const auth = await requireAdmin();
 
-    if (!admin) return errorResponse("Akses ditolak.", 403);
+    if (auth.response) {
+      return auth.response;
+    }
 
     const users = await prisma.user.findMany({
       select: {
@@ -111,21 +155,29 @@ export async function GET() {
           },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: {
+        createdAt: "desc",
+      },
     });
 
-    return NextResponse.json({ users });
+    return successResponse({ users });
   } catch (error) {
-    console.error("GET pengguna:", error);
-    return errorResponse("Gagal mengambil data pengguna.", 500);
+    console.error("GET PENGGUNA:", error);
+
+    return errorResponse(
+      "Gagal mengambil data pengguna.",
+      500
+    );
   }
 }
 
 // POST: menambahkan pengguna.
 export async function POST(request: NextRequest) {
-  const admin = await getAdmin();
+  const auth = await requireAdmin();
 
-  if (!admin) return errorResponse("Akses ditolak.", 403);
+  if (auth.response) {
+    return auth.response;
+  }
 
   let name: string;
   let email: string;
@@ -136,20 +188,38 @@ export async function POST(request: NextRequest) {
     const body = await readBody(request);
 
     name = readString(body.name, "Nama", true);
-    email = readString(body.email, "Email", true).toLowerCase();
-    password = readString(body.password, "Password", true);
-    role = body.role === undefined
-      ? "MAHASISWA"
-      : readString(body.role, "Role", true);
+    email = readString(
+      body.email,
+      "Email",
+      true
+    ).toLowerCase();
+
+    password = readString(
+      body.password,
+      "Password",
+      true
+    );
+
+    role =
+      body.role === undefined
+        ? "MAHASISWA"
+        : readString(body.role, "Role", true);
 
     if (name.length > 100) {
-      throw new Error("Nama maksimal 100 karakter.");
+      throw new Error(
+        "Nama maksimal 100 karakter."
+      );
     }
 
     validateEmail(email);
 
-    if (password.length < 8 || password.length > 128) {
-      throw new Error("Password harus terdiri dari 8 sampai 128 karakter.");
+    if (
+      password.length < 8 ||
+      password.length > 128
+    ) {
+      throw new Error(
+        "Password harus terdiri dari 8 sampai 128 karakter."
+      );
     }
 
     if (!validateRole(role)) {
@@ -185,12 +255,15 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(
-      { message: "Pengguna berhasil ditambahkan.", user },
-      { status: 201 }
+    return successResponse(
+      {
+        message: "Pengguna berhasil ditambahkan.",
+        user,
+      },
+      201
     );
   } catch (error) {
-    console.error("POST pengguna:", error);
+    console.error("POST PENGGUNA:", error);
 
     if (
       error &&
@@ -198,18 +271,28 @@ export async function POST(request: NextRequest) {
       "code" in error &&
       error.code === "P2002"
     ) {
-      return errorResponse("Email sudah digunakan.", 409);
+      return errorResponse(
+        "Email sudah digunakan.",
+        409
+      );
     }
 
-    return errorResponse("Gagal menambahkan pengguna.", 500);
+    return errorResponse(
+      "Gagal menambahkan pengguna.",
+      500
+    );
   }
 }
 
 // PATCH: mengubah data atau password pengguna.
 export async function PATCH(request: NextRequest) {
-  const admin = await getAdmin();
+  const auth = await requireAdmin();
 
-  if (!admin) return errorResponse("Akses ditolak.", 403);
+  if (auth.response) {
+    return auth.response;
+  }
+
+  const admin = auth.user;
 
   let id: string;
   let name: string;
@@ -220,14 +303,43 @@ export async function PATCH(request: NextRequest) {
   try {
     const body = await readBody(request);
 
-    id = readString(body.id, "ID pengguna", true);
-    name = readString(body.name, "Nama", true);
-    email = readString(body.email, "Email", true).toLowerCase();
-    role = readString(body.role, "Role", true);
-    password = readString(body.password, "Password");
+    id = readString(
+      body.id,
+      "ID pengguna",
+      true
+    );
+
+    name = readString(
+      body.name,
+      "Nama",
+      true
+    );
+
+    email = readString(
+      body.email,
+      "Email",
+      true
+    ).toLowerCase();
+
+    role = readString(
+      body.role,
+      "Role",
+      true
+    );
+
+    password = readString(
+      body.password,
+      "Password"
+    );
+
+    if (id.length > 100) {
+      throw new Error("ID pengguna tidak valid.");
+    }
 
     if (name.length > 100) {
-      throw new Error("Nama maksimal 100 karakter.");
+      throw new Error(
+        "Nama maksimal 100 karakter."
+      );
     }
 
     validateEmail(email);
@@ -236,8 +348,13 @@ export async function PATCH(request: NextRequest) {
       throw new Error("Role pengguna tidak valid.");
     }
 
-    if (password && (password.length < 8 || password.length > 128)) {
-      throw new Error("Password harus terdiri dari 8 sampai 128 karakter.");
+    if (
+      password &&
+      (password.length < 8 || password.length > 128)
+    ) {
+      throw new Error(
+        "Password harus terdiri dari 8 sampai 128 karakter."
+      );
     }
   } catch (error) {
     return validationResponse(error);
@@ -249,7 +366,10 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (!existing) {
-      return errorResponse("Pengguna tidak ditemukan.", 404);
+      return errorResponse(
+        "Pengguna tidak ditemukan.",
+        404
+      );
     }
 
     if (id === admin.id && role !== "ADMIN") {
@@ -264,7 +384,30 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (emailOwner && emailOwner.id !== id) {
-      return errorResponse("Email sudah digunakan pengguna lain.", 409);
+      return errorResponse(
+        "Email sudah digunakan pengguna lain.",
+        409
+      );
+    }
+
+    // Lindungi Admin terakhir agar sistem tidak kehilangan
+    // seluruh akun yang memiliki hak akses Admin.
+    if (
+      existing.role === "ADMIN" &&
+      role !== "ADMIN"
+    ) {
+      const adminCount = await prisma.user.count({
+        where: {
+          role: "ADMIN",
+        },
+      });
+
+      if (adminCount <= 1) {
+        return errorResponse(
+          "Admin terakhir tidak dapat diturunkan role-nya.",
+          409
+        );
+      }
     }
 
     const data: {
@@ -301,35 +444,67 @@ export async function PATCH(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({
+    return successResponse({
       message: password
         ? "Data dan password pengguna berhasil diperbarui."
         : "Data pengguna berhasil diperbarui.",
       user,
     });
   } catch (error) {
-    console.error("PATCH pengguna:", error);
-    return errorResponse("Gagal memperbarui pengguna.", 500);
+    console.error("PATCH PENGGUNA:", error);
+
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "P2002"
+    ) {
+      return errorResponse(
+        "Email sudah digunakan pengguna lain.",
+        409
+      );
+    }
+
+    return errorResponse(
+      "Gagal memperbarui pengguna.",
+      500
+    );
   }
 }
 
 // DELETE: menghapus pengguna tanpa relasi data.
 export async function DELETE(request: NextRequest) {
-  const admin = await getAdmin();
+  const auth = await requireAdmin();
 
-  if (!admin) return errorResponse("Akses ditolak.", 403);
+  if (auth.response) {
+    return auth.response;
+  }
+
+  const admin = auth.user;
 
   let id: string;
 
   try {
     const body = await readBody(request);
-    id = readString(body.id, "ID pengguna", true);
+
+    id = readString(
+      body.id,
+      "ID pengguna",
+      true
+    );
+
+    if (id.length > 100) {
+      throw new Error("ID pengguna tidak valid.");
+    }
   } catch (error) {
     return validationResponse(error);
   }
 
   if (id === admin.id) {
-    return errorResponse("Anda tidak dapat menghapus akun sendiri.", 403);
+    return errorResponse(
+      "Anda tidak dapat menghapus akun sendiri.",
+      403
+    );
   }
 
   try {
@@ -347,7 +522,26 @@ export async function DELETE(request: NextRequest) {
     });
 
     if (!user) {
-      return errorResponse("Pengguna tidak ditemukan.", 404);
+      return errorResponse(
+        "Pengguna tidak ditemukan.",
+        404
+      );
+    }
+
+    // Jangan izinkan penghapusan Admin terakhir.
+    if (user.role === "ADMIN") {
+      const adminCount = await prisma.user.count({
+        where: {
+          role: "ADMIN",
+        },
+      });
+
+      if (adminCount <= 1) {
+        return errorResponse(
+          "Admin terakhir tidak dapat dihapus.",
+          409
+        );
+      }
     }
 
     const totalRelations =
@@ -362,13 +556,19 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    await prisma.user.delete({ where: { id } });
+    await prisma.user.delete({
+      where: { id },
+    });
 
-    return NextResponse.json({
+    return successResponse({
       message: "Pengguna berhasil dihapus.",
     });
   } catch (error) {
-    console.error("DELETE pengguna:", error);
-    return errorResponse("Gagal menghapus pengguna.", 500);
+    console.error("DELETE PENGGUNA:", error);
+
+    return errorResponse(
+      "Gagal menghapus pengguna.",
+      500
+    );
   }
 }

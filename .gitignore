@@ -22,3 +22,6 @@ prisma/*.db*
 
 # Foto unggahan pengaduan (data pengguna)
 public/uploads/
+
+# Backup file kode lokal
+*.backup

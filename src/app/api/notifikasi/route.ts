@@ -1,33 +1,23 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { verifyToken } from "@/lib/auth";
+import { getSessionUser } from "@/lib/session";
 
-async function getUser() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
-
-  if (!token) return null;
-
-  const payload = await verifyToken(token);
-
-  if (
-    !payload ||
-    typeof payload.id !== "string" ||
-    typeof payload.role !== "string"
-  ) {
-    return null;
-  }
-
-  return {
-    id: payload.id,
-    role: payload.role,
-  };
-}
+export const dynamic = "force-dynamic";
 
 function errorResponse(message: string, status = 400) {
-  return NextResponse.json({ message }, { status });
+  return NextResponse.json(
+    {
+      success: false,
+      message,
+    },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
 }
 
 async function readBody(request: NextRequest) {
@@ -39,20 +29,27 @@ async function readBody(request: NextRequest) {
     throw new Error("Format JSON tidak valid.");
   }
 
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body)
+  ) {
     throw new Error("Data permintaan tidak valid.");
   }
 
   return body as Record<string, unknown>;
 }
 
-// GET: mengambil notifikasi milik pengguna yang login.
+// GET: Mengambil notifikasi milik pengguna yang login.
 export async function GET() {
   try {
-    const user = await getUser();
+    const user = await getSessionUser();
 
     if (!user) {
-      return errorResponse("Silakan login terlebih dahulu.", 401);
+      return errorResponse(
+        "Silakan login terlebih dahulu.",
+        401
+      );
     }
 
     const [notifications, unreadCount] = await Promise.all([
@@ -82,41 +79,54 @@ export async function GET() {
       }),
     ]);
 
-    return NextResponse.json({
-      success: true,
-      notifications,
-      unreadCount,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        notifications,
+        unreadCount,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
   } catch (error) {
     console.error("GET NOTIFIKASI ERROR:", error);
 
-    return errorResponse("Gagal mengambil data notifikasi.", 500);
+    return errorResponse(
+      "Gagal mengambil data notifikasi.",
+      500
+    );
   }
 }
 
-// PATCH: menandai notifikasi sudah dibaca.
+// PATCH: Menandai notifikasi sudah dibaca.
 export async function PATCH(request: NextRequest) {
-  const user = await getUser();
-
-  if (!user) {
-    return errorResponse("Silakan login terlebih dahulu.", 401);
-  }
-
-  let body: Record<string, unknown>;
-
   try {
-    body = await readBody(request);
-  } catch (error) {
-    return errorResponse(
-      error instanceof Error
-        ? error.message
-        : "Data permintaan tidak valid.",
-      400
-    );
-  }
+    const user = await getSessionUser();
 
-  try {
-    // Tandai seluruh notifikasi milik akun sendiri.
+    if (!user) {
+      return errorResponse(
+        "Silakan login terlebih dahulu.",
+        401
+      );
+    }
+
+    let body: Record<string, unknown>;
+
+    try {
+      body = await readBody(request);
+    } catch (error) {
+      return errorResponse(
+        error instanceof Error
+          ? error.message
+          : "Data permintaan tidak valid.",
+        400
+      );
+    }
+
+    // Menandai seluruh notifikasi milik akun sendiri.
     if (body.markAll === true) {
       const result = await prisma.notification.updateMany({
         where: {
@@ -128,20 +138,31 @@ export async function PATCH(request: NextRequest) {
         },
       });
 
-      return NextResponse.json({
-        success: true,
-        message: "Semua notifikasi berhasil ditandai sudah dibaca.",
-        updatedCount: result.count,
-      });
+      return NextResponse.json(
+        {
+          success: true,
+          message:
+            "Semua notifikasi berhasil ditandai sudah dibaca.",
+          updatedCount: result.count,
+        },
+        {
+          headers: {
+            "Cache-Control": "no-store",
+          },
+        }
+      );
     }
 
-    // Tandai satu notifikasi milik akun sendiri.
+    // Menandai satu notifikasi milik akun sendiri.
     if (
       typeof body.notificationId !== "string" ||
       !body.notificationId.trim() ||
       body.notificationId.length > 100
     ) {
-      return errorResponse("ID notifikasi tidak valid.", 400);
+      return errorResponse(
+        "ID notifikasi tidak valid.",
+        400
+      );
     }
 
     const result = await prisma.notification.updateMany({
@@ -155,16 +176,30 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (result.count === 0) {
-      return errorResponse("Notifikasi tidak ditemukan.", 404);
+      return errorResponse(
+        "Notifikasi tidak ditemukan.",
+        404
+      );
     }
 
-    return NextResponse.json({
-      success: true,
-      message: "Notifikasi berhasil ditandai sudah dibaca.",
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message:
+          "Notifikasi berhasil ditandai sudah dibaca.",
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   } catch (error) {
     console.error("PATCH NOTIFIKASI ERROR:", error);
 
-    return errorResponse("Gagal memperbarui notifikasi.", 500);
+    return errorResponse(
+      "Gagal memperbarui notifikasi.",
+      500
+    );
   }
 }

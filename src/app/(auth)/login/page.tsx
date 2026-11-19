@@ -13,6 +13,7 @@ import {
   ArrowRight,
   Loader2,
   CheckCircle2,
+  UserPlus,
 } from "lucide-react";
 
 export default function Login() {
@@ -74,6 +75,7 @@ export default function Login() {
 
   return (
     <main className="min-h-screen bg-slate-50 lg:grid lg:grid-cols-2">
+      {/* PANEL INFORMASI */}
       <section className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-gradient-to-br from-blue-950 via-blue-900 to-indigo-950 p-12 text-white lg:flex">
         <div className="absolute -right-32 -top-32 h-96 w-96 rounded-full border border-white/10" />
         <div className="absolute -bottom-40 -left-20 h-96 w-96 rounded-full border border-white/10" />
@@ -133,6 +135,7 @@ export default function Login() {
         </div>
       </section>
 
+      {/* FORM LOGIN */}
       <section className="flex min-h-screen items-center justify-center px-5 py-10 sm:px-10">
         <div className="w-full max-w-md">
           <div className="mb-10 flex items-center gap-3 lg:hidden">
@@ -260,6 +263,21 @@ export default function Login() {
                 </>
               )}
             </button>
+
+            {/* PENDAFTARAN MAHASISWA */}
+            <div className="border-t border-slate-100 pt-5 text-center">
+              <p className="text-sm text-slate-500">
+                Belum memiliki akun?
+              </p>
+
+              <a
+                href="/register"
+                className="mt-2 inline-flex items-center justify-center gap-2 font-bold text-blue-700 transition hover:text-blue-900"
+              >
+                <UserPlus size={17} />
+                Daftar sebagai Mahasiswa
+              </a>
+            </div>
 
             <div className="flex items-center justify-center gap-2 border-t border-slate-100 pt-5 text-xs text-slate-400">
               <ShieldCheck size={15} className="text-emerald-600" />

@@ -1,8 +1,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { verifyToken } from "@/lib/auth";
+import { getSessionUser } from "@/lib/session";
+import type { Prisma } from "@prisma/client";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
@@ -35,11 +35,6 @@ type ActivityInput = {
   actorRole: string;
 };
 
-type AuthUser = {
-  id: string;
-  role: string;
-};
-
 type UpdateData = {
   status?: Status;
   technicianId?: string | null;
@@ -59,39 +54,7 @@ function jsonError(message: string, status: number) {
   );
 }
 
-// Memeriksa token dan mengambil role terbaru dari database.
-async function getUser(): Promise<AuthUser | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
-
-  if (!token) return null;
-
-  const payload = await verifyToken(token);
-
-  if (
-    !payload ||
-    typeof payload.id !== "string" ||
-    !payload.id
-  ) {
-    return null;
-  }
-
-  const dbUser = await prisma.user.findUnique({
-    where: { id: payload.id },
-    select: {
-      id: true,
-      role: true,
-    },
-  });
-
-  if (!dbUser) return null;
-
-  return {
-    id: dbUser.id,
-    role: dbUser.role,
-  };
-}
-
+// Mengambil nama pengguna yang sedang login.
 async function getActorName(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -186,7 +149,7 @@ function validateImageSignature(
 // GET: Mengambil daftar pengaduan sesuai hak akses.
 export async function GET() {
   try {
-    const user = await getUser();
+    const user = await getSessionUser();
 
     if (!user) {
       return jsonError(
@@ -195,16 +158,12 @@ export async function GET() {
       );
     }
 
-    let where = {};
+    const where: Prisma.ComplaintWhereInput = {};
 
     if (user.role === "TEKNISI") {
-      where = {
-        technicianId: user.id,
-      };
+      where.technicianId = user.id;
     } else if (user.role !== "ADMIN") {
-      where = {
-        reporterId: user.id,
-      };
+      where.reporterId = user.id;
     }
 
     const data = await prisma.complaint.findMany({
@@ -249,7 +208,7 @@ export async function GET() {
 // POST: Mahasiswa membuat pengaduan.
 export async function POST(req: NextRequest) {
   try {
-    const user = await getUser();
+    const user = await getSessionUser();
 
     if (!user) {
       return jsonError(
@@ -437,7 +396,7 @@ export async function POST(req: NextRequest) {
 // PATCH: Admin dan teknisi memperbarui pengaduan.
 export async function PATCH(req: NextRequest) {
   try {
-    const user = await getUser();
+    const user = await getSessionUser();
 
     if (!user) {
       return jsonError(

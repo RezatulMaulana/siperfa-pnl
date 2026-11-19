@@ -1,8 +1,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { verifyToken } from "@/lib/auth";
+import { getSessionUser } from "@/lib/session";
+
+export const dynamic = "force-dynamic";
 
 const CATEGORIES = [
   "ELEKTRONIK",
@@ -20,20 +21,42 @@ const CONDITIONS = [
   "RUSAK_BERAT",
 ] as const;
 
-async function isAdmin(): Promise<boolean> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
-
-  if (!token) return false;
-
-  const payload = await verifyToken(token);
-
-  return (
-    !!payload &&
-    typeof payload.id === "string" &&
-    typeof payload.role === "string" &&
-    payload.role === "ADMIN"
+function errorResponse(message: string, status = 400) {
+  return NextResponse.json(
+    { message },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
   );
+}
+
+async function requireAdmin() {
+  const user = await getSessionUser();
+
+  if (!user) {
+    return {
+      user: null,
+      response: errorResponse(
+        "Silakan login terlebih dahulu.",
+        401
+      ),
+    };
+  }
+
+  if (user.role !== "ADMIN") {
+    return {
+      user: null,
+      response: errorResponse("Akses ditolak.", 403),
+    };
+  }
+
+  return {
+    user,
+    response: null,
+  };
 }
 
 function readString(
@@ -45,6 +68,7 @@ function readString(
     if (required) {
       throw new Error(`${fieldName} wajib diisi.`);
     }
+
     return "";
   }
 
@@ -62,8 +86,17 @@ function readString(
 }
 
 function normalizeInput(body: Record<string, unknown>) {
-  const name = readString(body.name, "Nama fasilitas", true);
-  const location = readString(body.location, "Lokasi", true);
+  const name = readString(
+    body.name,
+    "Nama fasilitas",
+    true
+  );
+
+  const location = readString(
+    body.location,
+    "Lokasi",
+    true
+  );
 
   const category = (
     body.category === undefined
@@ -83,7 +116,9 @@ function normalizeInput(body: Record<string, unknown>) {
   );
 
   if (name.length > 150) {
-    throw new Error("Nama fasilitas maksimal 150 karakter.");
+    throw new Error(
+      "Nama fasilitas maksimal 150 karakter."
+    );
   }
 
   if (location.length > 200) {
@@ -91,14 +126,24 @@ function normalizeInput(body: Record<string, unknown>) {
   }
 
   if (description.length > 2000) {
-    throw new Error("Deskripsi maksimal 2000 karakter.");
+    throw new Error(
+      "Deskripsi maksimal 2000 karakter."
+    );
   }
 
-  if (!CATEGORIES.includes(category as (typeof CATEGORIES)[number])) {
+  if (
+    !CATEGORIES.includes(
+      category as (typeof CATEGORIES)[number]
+    )
+  ) {
     throw new Error("Kategori fasilitas tidak valid.");
   }
 
-  if (!CONDITIONS.includes(condition as (typeof CONDITIONS)[number])) {
+  if (
+    !CONDITIONS.includes(
+      condition as (typeof CONDITIONS)[number]
+    )
+  ) {
     throw new Error("Kondisi fasilitas tidak valid.");
   }
 
@@ -122,7 +167,11 @@ async function readBody(
     throw new Error("Format JSON tidak valid.");
   }
 
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body)
+  ) {
     throw new Error("Format data tidak valid.");
   }
 
@@ -130,71 +179,79 @@ async function readBody(
 }
 
 function validationError(error: unknown) {
-  return NextResponse.json(
-    {
-      message:
-        error instanceof Error
-          ? error.message
-          : "Data yang dikirim tidak valid.",
-    },
-    { status: 400 }
+  return errorResponse(
+    error instanceof Error
+      ? error.message
+      : "Data yang dikirim tidak valid.",
+    400
   );
 }
 
 // GET: mengambil seluruh fasilitas khusus Admin.
 export async function GET() {
   try {
-    if (!(await isAdmin())) {
-      return NextResponse.json(
-        { message: "Akses ditolak." },
-        { status: 403 }
-      );
+    const auth = await requireAdmin();
+
+    if (auth.response) {
+      return auth.response;
     }
 
     const facilities = await prisma.facility.findMany({
       include: {
         _count: {
-          select: { complaints: true },
+          select: {
+            complaints: true,
+          },
         },
       },
-      orderBy: { createdAt: "desc" },
+      orderBy: {
+        createdAt: "desc",
+      },
     });
 
-    return NextResponse.json({ facilities });
+    return NextResponse.json(
+      { facilities },
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
   } catch (error) {
     console.error("GET FASILITAS:", error);
 
-    return NextResponse.json(
-      { message: "Gagal mengambil data fasilitas." },
-      { status: 500 }
+    return errorResponse(
+      "Gagal mengambil data fasilitas.",
+      500
     );
   }
 }
 
 // POST: menambahkan fasilitas.
 export async function POST(req: NextRequest) {
-  if (!(await isAdmin())) {
-    return NextResponse.json(
-      { message: "Akses ditolak." },
-      { status: 403 }
-    );
-  }
-
-  let data;
-
   try {
-    const body = await readBody(req);
-    data = normalizeInput(body);
-  } catch (error) {
-    return validationError(error);
-  }
+    const auth = await requireAdmin();
 
-  try {
+    if (auth.response) {
+      return auth.response;
+    }
+
+    let data;
+
+    try {
+      const body = await readBody(req);
+      data = normalizeInput(body);
+    } catch (error) {
+      return validationError(error);
+    }
+
     const facility = await prisma.facility.create({
       data,
       include: {
         _count: {
-          select: { complaints: true },
+          select: {
+            complaints: true,
+          },
         },
       },
     });
@@ -204,47 +261,61 @@ export async function POST(req: NextRequest) {
         message: "Fasilitas berhasil ditambahkan.",
         facility,
       },
-      { status: 201 }
+      {
+        status: 201,
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
     );
   } catch (error) {
     console.error("POST FASILITAS:", error);
 
-    return NextResponse.json(
-      { message: "Gagal menambahkan fasilitas." },
-      { status: 500 }
+    return errorResponse(
+      "Gagal menambahkan fasilitas.",
+      500
     );
   }
 }
 
 // PATCH: memperbarui fasilitas.
 export async function PATCH(req: NextRequest) {
-  if (!(await isAdmin())) {
-    return NextResponse.json(
-      { message: "Akses ditolak." },
-      { status: 403 }
-    );
-  }
-
-  let id: string;
-  let data;
-
   try {
-    const body = await readBody(req);
-    id = readString(body.id, "ID fasilitas", true);
-    data = normalizeInput(body);
-  } catch (error) {
-    return validationError(error);
-  }
+    const auth = await requireAdmin();
 
-  try {
+    if (auth.response) {
+      return auth.response;
+    }
+
+    let id: string;
+    let data;
+
+    try {
+      const body = await readBody(req);
+
+      id = readString(
+        body.id,
+        "ID fasilitas",
+        true
+      );
+
+      if (id.length > 100) {
+        throw new Error("ID fasilitas tidak valid.");
+      }
+
+      data = normalizeInput(body);
+    } catch (error) {
+      return validationError(error);
+    }
+
     const existing = await prisma.facility.findUnique({
       where: { id },
     });
 
     if (!existing) {
-      return NextResponse.json(
-        { message: "Fasilitas tidak ditemukan." },
-        { status: 404 }
+      return errorResponse(
+        "Fasilitas tidak ditemukan.",
+        404
       );
     }
 
@@ -253,67 +324,83 @@ export async function PATCH(req: NextRequest) {
       data,
       include: {
         _count: {
-          select: { complaints: true },
+          select: {
+            complaints: true,
+          },
         },
       },
     });
 
-    return NextResponse.json({
-      message: "Fasilitas berhasil diperbarui.",
-      facility,
-    });
+    return NextResponse.json(
+      {
+        message: "Fasilitas berhasil diperbarui.",
+        facility,
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   } catch (error) {
     console.error("PATCH FASILITAS:", error);
 
-    return NextResponse.json(
-      { message: "Gagal memperbarui fasilitas." },
-      { status: 500 }
+    return errorResponse(
+      "Gagal memperbarui fasilitas.",
+      500
     );
   }
 }
 
 // DELETE: menghapus fasilitas.
 export async function DELETE(req: NextRequest) {
-  if (!(await isAdmin())) {
-    return NextResponse.json(
-      { message: "Akses ditolak." },
-      { status: 403 }
-    );
-  }
-
-  let id: string;
-
   try {
-    const body = await readBody(req);
-    id = readString(body.id, "ID fasilitas", true);
-  } catch (error) {
-    return validationError(error);
-  }
+    const auth = await requireAdmin();
 
-  try {
+    if (auth.response) {
+      return auth.response;
+    }
+
+    let id: string;
+
+    try {
+      const body = await readBody(req);
+
+      id = readString(
+        body.id,
+        "ID fasilitas",
+        true
+      );
+
+      if (id.length > 100) {
+        throw new Error("ID fasilitas tidak valid.");
+      }
+    } catch (error) {
+      return validationError(error);
+    }
+
     const facility = await prisma.facility.findUnique({
       where: { id },
       include: {
         _count: {
-          select: { complaints: true },
+          select: {
+            complaints: true,
+          },
         },
       },
     });
 
     if (!facility) {
-      return NextResponse.json(
-        { message: "Fasilitas tidak ditemukan." },
-        { status: 404 }
+      return errorResponse(
+        "Fasilitas tidak ditemukan.",
+        404
       );
     }
 
     if (facility._count.complaints > 0) {
-      return NextResponse.json(
-        {
-          message:
-            "Fasilitas tidak dapat dihapus karena masih memiliki riwayat pengaduan.",
-        },
-        { status: 400 }
+      return errorResponse(
+        "Fasilitas tidak dapat dihapus karena masih memiliki riwayat pengaduan.",
+        400
       );
     }
 
@@ -321,15 +408,22 @@ export async function DELETE(req: NextRequest) {
       where: { id },
     });
 
-    return NextResponse.json({
-      message: "Fasilitas berhasil dihapus.",
-    });
+    return NextResponse.json(
+      {
+        message: "Fasilitas berhasil dihapus.",
+      },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   } catch (error) {
     console.error("DELETE FASILITAS:", error);
 
-    return NextResponse.json(
-      { message: "Gagal menghapus fasilitas." },
-      { status: 500 }
+    return errorResponse(
+      "Gagal menghapus fasilitas.",
+      500
     );
   }
 }

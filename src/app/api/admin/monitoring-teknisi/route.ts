@@ -1,36 +1,42 @@
 
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { verifyToken } from "@/lib/auth";
+import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
+function errorResponse(message: string, status = 400) {
+  return NextResponse.json(
+    { message },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
+}
+
 export async function GET() {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("siperfa-token")?.value;
+    // Memeriksa sesi dan role pengguna dari database.
+    const user = await getSessionUser();
 
-    if (!token) {
-      return NextResponse.json(
-        { message: "Sesi login tidak ditemukan." },
-        { status: 401 }
+    if (!user) {
+      return errorResponse(
+        "Sesi login tidak ditemukan. Silakan login kembali.",
+        401
       );
     }
 
-    const user = await verifyToken(token);
-
-    if (
-      !user ||
-      user.role !== "ADMIN" ||
-      typeof user.id !== "string"
-    ) {
-      return NextResponse.json(
-        { message: "Anda tidak memiliki akses." },
-        { status: 403 }
+    if (user.role !== "ADMIN") {
+      return errorResponse(
+        "Anda tidak memiliki akses.",
+        403
       );
     }
 
+    // Mengambil data teknisi dan tugas secara bersamaan.
     const [technicians, complaints] = await Promise.all([
       prisma.user.findMany({
         where: {
@@ -92,6 +98,7 @@ export async function GET() {
       }),
     ]);
 
+    // Mengelompokkan tugas berdasarkan teknisi.
     const technicianData = technicians.map((technician) => {
       const assignedTasks = complaints.filter(
         (item) => item.technicianId === technician.id
@@ -102,22 +109,28 @@ export async function GET() {
         name: technician.name,
         email: technician.email,
         createdAt: technician.createdAt.toISOString(),
+
         total: assignedTasks.length,
+
         menunggu: assignedTasks.filter(
           (item) => item.status === "MENUNGGU"
         ).length,
+
         diproses: assignedTasks.filter(
           (item) => item.status === "DIPROSES"
         ).length,
+
         selesai: assignedTasks.filter(
           (item) => item.status === "SELESAI"
         ).length,
+
         ditolak: assignedTasks.filter(
           (item) => item.status === "DITOLAK"
         ).length,
       };
     });
 
+    // Menyiapkan detail tugas untuk halaman monitoring Admin.
     const taskData = complaints.map((item) => ({
       id: item.id,
       title: item.title,
@@ -128,13 +141,18 @@ export async function GET() {
       status: item.status,
       technicianReport: item.technicianReport,
       response: item.response,
+
       createdAt: item.createdAt.toISOString(),
       updatedAt: item.updatedAt.toISOString(),
+
       reporterName: item.reporter.name,
       reporterEmail: item.reporter.email,
+
       technicianId: item.technician?.id ?? "",
-      technicianName: item.technician?.name ?? "Belum ditugaskan",
+      technicianName:
+        item.technician?.name ?? "Belum ditugaskan",
       technicianEmail: item.technician?.email ?? "",
+
       facilityName: item.facility?.name ?? "",
       facilityLocation: item.facility?.location ?? "",
     }));
@@ -154,12 +172,9 @@ export async function GET() {
   } catch (error) {
     console.error("MONITORING TEKNISI ERROR:", error);
 
-    return NextResponse.json(
-      {
-        message:
-          "Terjadi kesalahan saat mengambil data monitoring teknisi.",
-      },
-      { status: 500 }
+    return errorResponse(
+      "Terjadi kesalahan saat mengambil data monitoring teknisi.",
+      500
     );
   }
 }

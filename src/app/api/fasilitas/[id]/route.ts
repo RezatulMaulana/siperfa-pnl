@@ -1,8 +1,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { verifyToken } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/session";
 
 type RouteContext = {
   params: Promise<{ id: string }>;
@@ -10,45 +9,54 @@ type RouteContext = {
 
 export const dynamic = "force-dynamic";
 
+function errorResponse(message: string, status = 400) {
+  return NextResponse.json(
+    { message },
+    {
+      status,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    }
+  );
+}
+
 export async function GET(
   _request: NextRequest,
   context: RouteContext
 ) {
   try {
-    const cookieStore = await cookies();
-    const token = cookieStore.get("siperfa-token")?.value;
+    // Memeriksa sesi login dan role terbaru dari database.
+    const user = await getSessionUser();
 
-    if (!token) {
-      return NextResponse.json(
-        { message: "Silakan login terlebih dahulu." },
-        { status: 401 }
+    if (!user) {
+      return errorResponse(
+        "Silakan login terlebih dahulu.",
+        401
       );
     }
 
-    const user = await verifyToken(token);
-
-    if (
-      !user ||
-      user.role !== "ADMIN" ||
-      typeof user.id !== "string"
-    ) {
-      return NextResponse.json(
-        { message: "Akses ditolak." },
-        { status: 403 }
-      );
+    // Detail fasilitas hanya dapat diakses Admin.
+    if (user.role !== "ADMIN") {
+      return errorResponse("Akses ditolak.", 403);
     }
 
+    // Mengambil ID fasilitas dari parameter URL.
     const params = await context.params;
+
     const id =
-      typeof params.id === "string" ? params.id.trim() : "";
+      typeof params.id === "string"
+        ? params.id.trim()
+        : "";
 
     if (!id || id.length > 100) {
-      return NextResponse.json(
-        { message: "ID fasilitas tidak valid." },
-        { status: 400 }
+      return errorResponse(
+        "ID fasilitas tidak valid.",
+        400
       );
     }
 
+    // Mengambil detail fasilitas beserta riwayat pengaduan.
     const facility = await prisma.facility.findUnique({
       where: { id },
       include: {
@@ -80,9 +88,9 @@ export async function GET(
     });
 
     if (!facility) {
-      return NextResponse.json(
-        { message: "Fasilitas tidak ditemukan." },
-        { status: 404 }
+      return errorResponse(
+        "Fasilitas tidak ditemukan.",
+        404
       );
     }
 
@@ -96,11 +104,11 @@ export async function GET(
       }
     );
   } catch (error) {
-    console.error("GET detail fasilitas:", error);
+    console.error("GET DETAIL FASILITAS:", error);
 
-    return NextResponse.json(
-      { message: "Gagal mengambil detail fasilitas." },
-      { status: 500 }
+    return errorResponse(
+      "Gagal mengambil detail fasilitas.",
+      500
     );
   }
 }
