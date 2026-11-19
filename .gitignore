@@ -25,3 +25,6 @@ public/uploads/
 
 # Backup file kode lokal
 *.backup
+
+# Lindungi sertifikat koneksi database TiDB
+certs/
