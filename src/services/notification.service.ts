@@ -1,0 +1,1 @@
+export const notificationMessages=["Pengaduan baru menunggu verifikasi admin","Tugas perbaikan fasilitas telah diperbarui","Status pengaduan berhasil diperbarui"];

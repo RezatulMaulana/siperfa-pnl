@@ -1,0 +1,1 @@
+Simpan logo resmi Politeknik Negeri Lhokseumawe/JTI di folder ini.

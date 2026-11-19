@@ -1,0 +1,112 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MAHASISWA
+  DOSEN
+  TEKNISI
+}
+
+enum ComplaintStatus {
+  MENUNGGU
+  DIPROSES
+  SELESAI
+  DITOLAK
+}
+
+model User {
+  id            String         @id @default(cuid())
+  name          String
+  email         String         @unique
+  password      String
+  role          Role           @default(MAHASISWA)
+  createdAt     DateTime       @default(now())
+
+  complaints    Complaint[]    @relation("Reporter")
+  assignments   Complaint[]    @relation("Technician")
+  notifications Notification[]
+}
+
+model Facility {
+  id          String      @id @default(cuid())
+  name        String
+  category    String      @default("LAINNYA")
+  location    String
+  condition   String      @default("BAIK")
+  description String? @db.Text
+  complaints  Complaint[]
+  createdAt   DateTime    @default(now())
+}
+
+model Complaint {
+  id               String             @id @default(cuid())
+  title            String
+  category         String?
+  description      String @db.Text
+  photoUrl         String?
+  location         String
+  priority         String             @default("SEDANG")
+  status           ComplaintStatus    @default(MENUNGGU)
+
+  reporterId       String
+  reporter         User               @relation("Reporter", fields: [reporterId], references: [id])
+
+  technicianId     String?
+  technician       User?              @relation("Technician", fields: [technicianId], references: [id])
+
+  facilityId       String?
+  facility         Facility?          @relation(fields: [facilityId], references: [id])
+
+  response         String? @db.Text
+  technicianReport String? @db.Text
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  notifications    Notification[]
+  activities       ComplaintActivity[]
+}
+
+model Notification {
+  id          String    @id @default(cuid())
+  title       String
+  message     String @db.Text
+  type        String    @default("INFO")
+  isRead      Boolean   @default(false)
+
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id])
+
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, isRead])
+  @@index([complaintId])
+}
+
+model ComplaintActivity {
+  id          String    @id @default(cuid())
+
+  complaintId String
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String @db.Text
+  type        String    @default("INFO")
+
+  actorName   String
+  actorRole   String
+
+  createdAt   DateTime  @default(now())
+
+  @@index([complaintId, createdAt])
+}

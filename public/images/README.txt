@@ -1,0 +1,1 @@
+Simpan gambar ilustrasi atau foto fasilitas kampus di folder ini.
