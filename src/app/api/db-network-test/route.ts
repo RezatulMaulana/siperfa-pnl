@@ -1,32 +1,73 @@
 ﻿
 import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { connect } from "node:tls";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const host = "gateway01.ap-northeast-1.prod.aws.tidbcloud.com";
+  const certPath = join(process.cwd(), "certs", "isrgrootx1.pem");
+
   try {
-    const result = await prisma.$queryRaw<
-      Array<{ result: number }>
-    >`SELECT 1 AS result`;
+    const ca = readFileSync(certPath);
+
+    const result = await new Promise<{
+      ok: boolean;
+      message: string;
+    }>((resolve) => {
+      const socket = connect({
+        host,
+        port: 4000,
+        servername: host,
+        ca,
+        rejectUnauthorized: true,
+      });
+
+      socket.setTimeout(10000);
+
+      socket.once("secureConnect", () => {
+        socket.destroy();
+        resolve({
+          ok: true,
+          message: "TLS handshake successful",
+        });
+      });
+
+      socket.once("timeout", () => {
+        socket.destroy();
+        resolve({
+          ok: false,
+          message: "TLS connection timeout",
+        });
+      });
+
+      socket.once("error", (error) => {
+        socket.destroy();
+        resolve({
+          ok: false,
+          message:
+            (error as NodeJS.ErrnoException).code ??
+            error.message.slice(0, 300),
+        });
+      });
+    });
 
     return NextResponse.json({
-      ok: true,
-      message: "Prisma query successful",
-      result,
+      ...result,
+      certificateFound: true,
+    }, {
+      status: result.ok ? 200 : 502,
     });
   } catch (error) {
-    const err = error as Error & { code?: string };
+    const err = error as NodeJS.ErrnoException;
 
-    return NextResponse.json(
-      {
-        ok: false,
-        errorName: err.name,
-        code: err.code ?? null,
-        message: err.message.slice(0, 500),
-      },
-      { status: 502 }
-    );
+    return NextResponse.json({
+      ok: false,
+      certificateFound: false,
+      message: err.code ?? err.message.slice(0, 300),
+    }, { status: 500 });
   }
 }
