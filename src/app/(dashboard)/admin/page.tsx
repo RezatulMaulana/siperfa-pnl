@@ -35,7 +35,21 @@ export default async function AdminPage() {
   if (!user || user.role !== "ADMIN") {
     redirect("/login");
   }
+  
+try {
+  await prisma.$connect();
 
+  console.log("[ADMIN DB] Prisma connected successfully");
+
+  const test = await prisma.$queryRaw<
+    Array<{ test: number }>
+  >`SELECT 1 AS test`;
+
+  console.log("[ADMIN DB] SELECT 1:", test);
+} catch (error) {
+  console.error("[ADMIN DB] Connection test failed:", error);
+  throw error;
+}
   
   const totalPengaduan = await prisma.complaint.count();
 
