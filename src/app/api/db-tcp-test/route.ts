@@ -1,4 +1,6 @@
 
+import fs from "node:fs";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import net from "node:net";
 
@@ -36,6 +38,10 @@ export async function GET(): Promise<Response> {
           ok: true,
           stage: "TCP",
           message: "TCP connection successful",
+          certificateExists: fs.existsSync(
+            path.join(process.cwd(), "certs", "isrgrootx1.pem")
+          ),
+          workingDirectory: process.cwd(),
         })
       );
     });
