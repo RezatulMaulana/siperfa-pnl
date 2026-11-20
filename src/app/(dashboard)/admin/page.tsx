@@ -23,6 +23,7 @@ import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
 
 export default async function AdminPage() {
   const cookieStore = await cookies();
