@@ -35,8 +35,10 @@ export default async function AdminPage() {
   if (!user || user.role !== "ADMIN") {
     redirect("/login");
   }
-  
+
 try {
+  console.log("[ADMIN DB] Starting connection test");
+
   await prisma.$connect();
 
   console.log("[ADMIN DB] Prisma connected successfully");
@@ -45,7 +47,12 @@ try {
     Array<{ test: number }>
   >`SELECT 1 AS test`;
 
-  console.log("[ADMIN DB] SELECT 1:", test);
+  console.log("[ADMIN DB] SELECT 1 successful:", test);
+
+  const complaintCount = await prisma.complaint.count();
+
+  console.log("[ADMIN DB] Complaint count:", complaintCount);
+
 } catch (error) {
   console.error("[ADMIN DB] Connection test failed:", error);
   throw error;
