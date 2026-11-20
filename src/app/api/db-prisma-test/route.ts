@@ -71,7 +71,7 @@ export async function GET() {
     const result = await prisma.$queryRaw<
       Array<{ test: bigint | number }>
     >`SELECT 1 AS test`;
-
+const complaintCount = await prisma.complaint.count();
     return NextResponse.json({
       ok: true,
       stage: "PRISMA",
@@ -80,6 +80,7 @@ export async function GET() {
       result: result.map((row) => ({
         test: Number(row.test),
       })),
+      complaintCount,
     });
   } catch (error) {
     const err = error as {
