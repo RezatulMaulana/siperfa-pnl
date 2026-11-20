@@ -36,48 +36,51 @@ export default async function AdminPage() {
     redirect("/login");
   }
 
-  const [
-    totalPengaduan,
-    menunggu,
-    diproses,
-    selesai,
-    ditolak,
-    fasilitas,
-    totalPengguna,
-    pengaduanTerbaru,
-    seluruhPengaduan,
-    aktivitasTerbaru,
-  ] = await Promise.all([
-    prisma.complaint.count(),
-    prisma.complaint.count({ where: { status: "MENUNGGU" } }),
-    prisma.complaint.count({ where: { status: "DIPROSES" } }),
-    prisma.complaint.count({ where: { status: "SELESAI" } }),
-    prisma.complaint.count({ where: { status: "DITOLAK" } }),
-    prisma.facility.count(),
-    prisma.user.count(),
+  
+  const totalPengaduan = await prisma.complaint.count();
 
-    prisma.complaint.findMany({
-      include: {
-        reporter: {
-          select: { name: true },
-        },
+  const menunggu = await prisma.complaint.count({
+    where: { status: "MENUNGGU" },
+  });
+
+  const diproses = await prisma.complaint.count({
+    where: { status: "DIPROSES" },
+  });
+
+  const selesai = await prisma.complaint.count({
+    where: { status: "SELESAI" },
+  });
+
+  const ditolak = await prisma.complaint.count({
+    where: { status: "DITOLAK" },
+  });
+
+  const fasilitas = await prisma.facility.count();
+
+  const totalPengguna = await prisma.user.count();
+
+  const pengaduanTerbaru = await prisma.complaint.findMany({
+    include: {
+      reporter: {
+        select: { name: true },
       },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-    }),
+    },
+    orderBy: { createdAt: "desc" },
+    take: 5,
+  });
 
-    prisma.complaint.findMany({
-      select: {
-        category: true,
-        createdAt: true,
-      },
-    }),
+  const seluruhPengaduan = await prisma.complaint.findMany({
+    select: {
+      category: true,
+      createdAt: true,
+    },
+  });
 
-    prisma.complaintActivity.findMany({
-      orderBy: { createdAt: "desc" },
-      take: 8,
-    }),
-  ]);
+  const aktivitasTerbaru = await prisma.complaintActivity.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 8,
+  });
+
 
   const items = pengaduanTerbaru.map((item) => ({
     id: item.id.slice(0, 8).toUpperCase(),
