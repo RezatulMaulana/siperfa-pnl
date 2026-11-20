@@ -17,7 +17,10 @@ import {
   Settings,
 } from "lucide-react";
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
+import {
+  prisma,
+  connectPrismaWithRetry,
+} from "@/lib/prisma";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -40,7 +43,7 @@ export default async function AdminPage() {
 try {
   console.log("[ADMIN DB] Starting connection test");
 
-  await prisma.$connect();
+  await connectPrismaWithRetry();
 
   console.log("[ADMIN DB] Prisma connected successfully");
 
