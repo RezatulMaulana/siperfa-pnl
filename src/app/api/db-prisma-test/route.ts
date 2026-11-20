@@ -1,4 +1,6 @@
 
+import fs from "node:fs";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
@@ -6,6 +8,55 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const rawUrl = process.env.DATABASE_URL;
+
+  if (!rawUrl) {
+    return NextResponse.json({
+      ok: false,
+      stage: "ENV",
+      message: "DATABASE_URL tidak ditemukan",
+    }, { status: 500 });
+  }
+
+  let databaseInfo;
+
+  try {
+    const url = new URL(rawUrl);
+    const sslcert = url.searchParams.get("sslcert");
+
+    const certPath = sslcert
+      ? path.resolve(process.cwd(), "prisma", sslcert)
+      : null;
+
+    databaseInfo = {
+      host: url.hostname,
+      port: url.port,
+      database: url.pathname.replace("/", ""),
+      sslaccept: url.searchParams.get("sslaccept"),
+      sslcertConfigured: Boolean(sslcert),
+      certPath,
+      certificateExists: certPath
+        ? fs.existsSync(certPath)
+        : false,
+      certificateReadable: certPath
+        ? (() => {
+            try {
+              fs.accessSync(certPath, fs.constants.R_OK);
+              return true;
+            } catch {
+              return false;
+            }
+          })()
+        : false,
+    };
+  } catch {
+    return NextResponse.json({
+      ok: false,
+      stage: "ENV",
+      message: "Format DATABASE_URL tidak valid",
+    }, { status: 500 });
+  }
+
   try {
     await prisma.$connect();
 
@@ -15,7 +66,8 @@ export async function GET() {
 
     return NextResponse.json({
       ok: true,
-      message: "Prisma berhasil terhubung ke database",
+      stage: "PRISMA",
+      databaseInfo,
       result,
     });
   } catch (error) {
@@ -27,14 +79,15 @@ export async function GET() {
 
     console.error("PRISMA CONNECTION TEST:", err);
 
-    return NextResponse.json(
-      {
-        ok: false,
+    return NextResponse.json({
+      ok: false,
+      stage: "PRISMA",
+      databaseInfo,
+      error: {
         name: err.name ?? "UnknownError",
         code: err.code ?? null,
         message: err.message?.slice(0, 500) ?? "Connection failed",
       },
-      { status: 500 }
-    );
+    }, { status: 500 });
   }
 }
