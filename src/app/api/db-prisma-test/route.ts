@@ -11,11 +11,14 @@ export async function GET() {
   const rawUrl = process.env.DATABASE_URL;
 
   if (!rawUrl) {
-    return NextResponse.json({
-      ok: false,
-      stage: "ENV",
-      message: "DATABASE_URL tidak ditemukan",
-    }, { status: 500 });
+    return NextResponse.json(
+      {
+        ok: false,
+        stage: "ENV",
+        message: "DATABASE_URL tidak ditemukan",
+      },
+      { status: 500 }
+    );
   }
 
   let databaseInfo;
@@ -28,6 +31,17 @@ export async function GET() {
       ? path.resolve(process.cwd(), "prisma", sslcert)
       : null;
 
+    let certificateReadable = false;
+
+    if (certPath) {
+      try {
+        fs.accessSync(certPath, fs.constants.R_OK);
+        certificateReadable = true;
+      } catch {
+        certificateReadable = false;
+      }
+    }
+
     databaseInfo = {
       host: url.hostname,
       port: url.port,
@@ -38,37 +52,34 @@ export async function GET() {
       certificateExists: certPath
         ? fs.existsSync(certPath)
         : false,
-      certificateReadable: certPath
-        ? (() => {
-            try {
-              fs.accessSync(certPath, fs.constants.R_OK);
-              return true;
-            } catch {
-              return false;
-            }
-          })()
-        : false,
+      certificateReadable,
     };
   } catch {
-    return NextResponse.json({
-      ok: false,
-      stage: "ENV",
-      message: "Format DATABASE_URL tidak valid",
-    }, { status: 500 });
+    return NextResponse.json(
+      {
+        ok: false,
+        stage: "ENV",
+        message: "Format DATABASE_URL tidak valid",
+      },
+      { status: 500 }
+    );
   }
 
   try {
     await prisma.$connect();
 
     const result = await prisma.$queryRaw<
-      Array<{ test: number }>
+      Array<{ test: bigint | number }>
     >`SELECT 1 AS test`;
 
     return NextResponse.json({
       ok: true,
       stage: "PRISMA",
+      message: "Prisma berhasil terhubung ke TiDB Cloud",
       databaseInfo,
-      result,
+      result: result.map((row) => ({
+        test: Number(row.test),
+      })),
     });
   } catch (error) {
     const err = error as {
@@ -79,15 +90,19 @@ export async function GET() {
 
     console.error("PRISMA CONNECTION TEST:", err);
 
-    return NextResponse.json({
-      ok: false,
-      stage: "PRISMA",
-      databaseInfo,
-      error: {
-        name: err.name ?? "UnknownError",
-        code: err.code ?? null,
-        message: err.message?.slice(0, 500) ?? "Connection failed",
+    return NextResponse.json(
+      {
+        ok: false,
+        stage: "PRISMA",
+        databaseInfo,
+        error: {
+          name: err.name ?? "UnknownError",
+          code: err.code ?? null,
+          message:
+            err.message?.slice(0, 500) ?? "Connection failed",
+        },
       },
-    }, { status: 500 });
+      { status: 500 }
+    );
   }
 }
