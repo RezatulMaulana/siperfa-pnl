@@ -1,4 +1,4 @@
-
+﻿
 import DashboardShell from "@/components/dashboard-shell";
 import ComplaintTable from "@/components/complaint-table";
 import DashboardCharts from "./dashboard-charts";
@@ -17,10 +17,7 @@ import {
   Settings,
 } from "lucide-react";
 import Link from "next/link";
-import {
-  prisma,
-  connectPrismaWithRetry,
-} from "@/lib/prisma";
+import { headers } from "next/headers";
 import { cookies } from "next/headers";
 import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
@@ -40,74 +37,67 @@ export default async function AdminPage() {
     redirect("/login");
   }
 
-try {
-  console.log("[ADMIN DB] Starting connection test");
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
 
-  await connectPrismaWithRetry();
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
 
-  console.log("[ADMIN DB] Prisma connected successfully");
-
-  const test = await prisma.$queryRaw<
-    Array<{ test: number }>
-  >`SELECT 1 AS test`;
-
-  console.log("[ADMIN DB] SELECT 1 successful:", test);
-
-  const complaintCount = await prisma.complaint.count();
-
-  console.log("[ADMIN DB] Complaint count:", complaintCount);
-
-} catch (error) {
-  console.error("[ADMIN DB] Connection test failed:", error);
-  throw error;
-}
-  
-  const totalPengaduan = await prisma.complaint.count();
-
-  const menunggu = await prisma.complaint.count({
-    where: { status: "MENUNGGU" },
-  });
-
-  const diproses = await prisma.complaint.count({
-    where: { status: "DIPROSES" },
-  });
-
-  const selesai = await prisma.complaint.count({
-    where: { status: "SELESAI" },
-  });
-
-  const ditolak = await prisma.complaint.count({
-    where: { status: "DITOLAK" },
-  });
-
-  const fasilitas = await prisma.facility.count();
-
-  const totalPengguna = await prisma.user.count();
-
-  const pengaduanTerbaru = await prisma.complaint.findMany({
-    include: {
-      reporter: {
-        select: { name: true },
+  const response = await fetch(
+    `${protocol}://${host}/api/admin-dashboard-test`,
+    {
+      method: "GET",
+      headers: {
+        cookie: requestHeaders.get("cookie") || "",
       },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 5,
-  });
+      cache: "no-store",
+    }
+  );
 
-  const seluruhPengaduan = await prisma.complaint.findMany({
-    select: {
-      category: true,
-      createdAt: true,
-    },
-  });
+  const payload = await response.json();
 
-  const aktivitasTerbaru = await prisma.complaintActivity.findMany({
-    orderBy: { createdAt: "desc" },
-    take: 8,
-  });
+  if (!response.ok || !payload.ok) {
+    throw new Error(
+      payload.message || `Gagal mengambil data dashboard: ${response.status}`
+    );
+  }
 
+  const {
+    totalPengaduan,
+    menunggu,
+    diproses,
+    selesai,
+    ditolak,
+    fasilitas,
+    totalPengguna,
+  } = payload.statistics;
 
-  const items = pengaduanTerbaru.map((item) => ({
+  const pengaduanTerbaru = payload.pengaduanTerbaru.map(
+    (item: any) => ({
+      ...item,
+      createdAt: new Date(item.createdAt),
+    })
+  );
+
+  const seluruhPengaduan = payload.seluruhPengaduan.map(
+    (item: any) => ({
+      ...item,
+      createdAt: new Date(item.createdAt),
+    })
+  );
+
+  const aktivitasTerbaru = payload.aktivitasTerbaru.map(
+    (item: any) => ({
+      ...item,
+      createdAt: new Date(item.createdAt),
+    })
+  );
+
+  const items = pengaduanTerbaru.map((item: any) => ({
     id: item.id.slice(0, 8).toUpperCase(),
     title: item.title,
     location: item.location,
@@ -129,7 +119,7 @@ try {
       1
     );
 
-    const total = seluruhPengaduan.filter((item) => {
+    const total = seluruhPengaduan.filter((item: any) => {
       const created = item.createdAt;
 
       return (
@@ -149,7 +139,7 @@ try {
 
   const categoryMap: Record<string, number> = {};
 
-  seluruhPengaduan.forEach((item) => {
+  seluruhPengaduan.forEach((item: any) => {
     const category = item.category || "Tidak dikategorikan";
     categoryMap[category] = (categoryMap[category] || 0) + 1;
   });
@@ -475,7 +465,7 @@ try {
                   Belum ada aktivitas pengaduan.
                 </div>
               ) : (
-                aktivitasTerbaru.map((activity) => (
+                aktivitasTerbaru.map((activity: any) => (
                   <div
                     key={activity.id}
                     className="flex gap-3 p-4"
@@ -495,9 +485,9 @@ try {
 
                       <div className="mt-2 flex flex-wrap gap-2 text-xs text-slate-400">
                         <span>{activity.actorName}</span>
-                        <span>·</span>
+                        <span>Â·</span>
                         <span>{activity.actorRole}</span>
-                        <span>·</span>
+                        <span>Â·</span>
                         <span>{formatDate(activity.createdAt)}</span>
                       </div>
                     </div>
@@ -512,3 +502,8 @@ try {
     </DashboardShell>
   );
 }
+
+
+
+
+
