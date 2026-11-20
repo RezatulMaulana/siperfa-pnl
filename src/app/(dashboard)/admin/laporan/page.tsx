@@ -1,9 +1,7 @@
-
-import DashboardShell from "@/components/dashboard-shell";
+﻿import DashboardShell from "@/components/dashboard-shell";
 import ReportManager from "./report-manager";
-import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -12,9 +10,7 @@ export default async function Page() {
   const cookieStore = await cookies();
   const token = cookieStore.get("siperfa-token")?.value;
 
-  if (!token) {
-    redirect("/login");
-  }
+  if (!token) redirect("/login");
 
   const user = await verifyToken(token);
 
@@ -22,32 +18,34 @@ export default async function Page() {
     redirect("/login");
   }
 
-  const complaints = await prisma.complaint.findMany({
-    include: {
-      reporter: {
-        select: {
-          name: true,
-          email: true,
-        },
-      },
-      technician: {
-        select: {
-          name: true,
-          email: true,
-        },
-      },
-      facility: {
-        select: {
-          name: true,
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
 
-  const reportData = complaints.map((item) => ({
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
+
+  const response = await fetch(
+    `${protocol}://${host}/api/pengaduan`,
+    {
+      method: "GET",
+      headers: {
+        cookie: requestHeaders.get("cookie") || "",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error("Gagal mengambil data laporan pengaduan");
+  }
+
+  const complaints = await response.json();
+
+  const reportData = complaints.map((item: any) => ({
     id: item.id,
     title: item.title,
     category: item.category,
@@ -55,10 +53,12 @@ export default async function Page() {
     priority: item.priority,
     status: item.status,
     description: item.description,
-    createdAt: item.createdAt.toISOString(),
+    createdAt: new Date(item.createdAt).toISOString(),
     reporter: item.reporter,
     technician: item.technician,
-    facility: item.facility,
+    facility: item.facility
+      ? { name: item.facility.name }
+      : null,
   }));
 
   return (
