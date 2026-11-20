@@ -5,8 +5,8 @@ import net from "node:net";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  return new Promise((resolve) => {
+export async function GET(): Promise<Response> {
+  return new Promise<Response>((resolve) => {
     const socket = net.createConnection({
       host: "gateway01.ap-northeast-1.prod.aws.tidbcloud.com",
       port: 4000,
@@ -14,12 +14,16 @@ export async function GET() {
 
     const timer = setTimeout(() => {
       socket.destroy();
+
       resolve(
-        NextResponse.json({
-          ok: false,
-          stage: "TCP",
-          message: "Connection timeout",
-        }, { status: 504 })
+        NextResponse.json(
+          {
+            ok: false,
+            stage: "TCP",
+            message: "Connection timeout",
+          },
+          { status: 504 }
+        )
       );
     }, 10000);
 
@@ -39,13 +43,18 @@ export async function GET() {
     socket.once("error", (error) => {
       clearTimeout(timer);
 
+      const networkError = error as NodeJS.ErrnoException;
+
       resolve(
-        NextResponse.json({
-          ok: false,
-          stage: "TCP",
-          code: error.code ?? null,
-          message: error.message,
-        }, { status: 500 })
+        NextResponse.json(
+          {
+            ok: false,
+            stage: "TCP",
+            code: networkError.code ?? null,
+            message: networkError.message,
+          },
+          { status: 500 }
+        )
       );
     });
   });
