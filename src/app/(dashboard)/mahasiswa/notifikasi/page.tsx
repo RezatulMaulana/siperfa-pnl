@@ -1,8 +1,7 @@
-
+﻿
 import DashboardShell from "@/components/dashboard-shell";
-import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import NotificationList from "./notification-list";
 
@@ -24,31 +23,31 @@ export default async function NotificationPage() {
     redirect("/login");
   }
 
-  const notifications = await prisma.notification.findMany({
-    where: {
-      userId: payload.id,
-    },
-    include: {
-      complaint: {
-        select: {
-          id: true,
-          title: true,
-          status: true,
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
+  const h = await headers();
+  const host = h.get("host");
+  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
+
+  if (!host) throw new Error("Host tidak ditemukan");
+
+  const response = await fetch(`${protocol}://${host}/api/notifikasi`, {
+    headers: { cookie: h.get("cookie") || "" },
+    cache: "no-store",
   });
 
-  const initialNotifications = notifications.map((item) => ({
+  if (!response.ok) throw new Error("Gagal mengambil notifikasi");
+
+  const result = await response.json();
+  if (!Array.isArray(result.notifications)) throw new Error("Format notifikasi tidak valid");
+
+  const notifications = result.notifications;
+
+  const initialNotifications = notifications.map((item: any) => ({
     id: item.id,
     title: item.title,
     message: item.message,
     type: item.type,
     isRead: item.isRead,
-    createdAt: item.createdAt.toISOString(),
+    createdAt: new Date(item.createdAt).toISOString(),
     complaint: item.complaint,
   }));
 
@@ -71,3 +70,6 @@ export default async function NotificationPage() {
     </DashboardShell>
   );
 }
+
+
+

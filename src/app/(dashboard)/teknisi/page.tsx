@@ -1,4 +1,4 @@
-
+﻿
 import DashboardShell from "@/components/dashboard-shell";
 import {
   ClipboardList,
@@ -13,8 +13,7 @@ import {
   Activity,
 } from "lucide-react";
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
@@ -32,74 +31,40 @@ export default async function TechnicianDashboard() {
     redirect("/login");
   }
 
-  const where = {
-    technicianId: user.id,
-  };
+  const h = await headers();
+  const host = h.get("host");
+  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
+  if (!host) throw new Error("Host tidak ditemukan");
 
-  const [
-    total,
-    menunggu,
-    diproses,
-    selesai,
-    ditolak,
-    tugasTerbaru,
-    prioritasTinggi,
-  ] = await Promise.all([
-    prisma.complaint.count({ where }),
+  const response = await fetch(`${protocol}://${host}/api/pengaduan`, {
+    headers: { cookie: h.get("cookie") || "" },
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Gagal mengambil tugas teknisi");
 
-    prisma.complaint.count({
-      where: { ...where, status: "MENUNGGU" },
-    }),
+  const raw: any = await response.json();
+  if (!Array.isArray(raw)) throw new Error("Format tugas tidak valid");
 
-    prisma.complaint.count({
-      where: { ...where, status: "DIPROSES" },
-    }),
+  const assigned: any[] = raw.map((x: any) => ({
+    ...x,
+    createdAt: new Date(x.createdAt),
+    updatedAt: new Date(x.updatedAt),
+  }));
 
-    prisma.complaint.count({
-      where: { ...where, status: "SELESAI" },
-    }),
+  const total = assigned.length;
+  const menunggu = assigned.filter((x: any) => x.status === "MENUNGGU").length;
+  const diproses = assigned.filter((x: any) => x.status === "DIPROSES").length;
+  const selesai = assigned.filter((x: any) => x.status === "SELESAI").length;
+  const ditolak = assigned.filter((x: any) => x.status === "DITOLAK").length;
 
-    prisma.complaint.count({
-      where: { ...where, status: "DITOLAK" },
-    }),
+  const tugasTerbaru = [...assigned]
+    .sort((a: any, b: any) => b.updatedAt.getTime() - a.updatedAt.getTime())
+    .slice(0, 5);
 
-    prisma.complaint.findMany({
-      where,
-      include: {
-        reporter: {
-          select: { name: true },
-        },
-        facility: {
-          select: { name: true },
-        },
-      },
-      orderBy: {
-        updatedAt: "desc",
-      },
-      take: 5,
-    }),
-
-    prisma.complaint.findMany({
-      where: {
-        ...where,
-        status: {
-          in: ["MENUNGGU", "DIPROSES"],
-        },
-        priority: {
-          in: ["TINGGI", "HIGH"],
-        },
-      },
-      include: {
-        facility: {
-          select: { name: true },
-        },
-      },
-      orderBy: {
-        createdAt: "asc",
-      },
-      take: 5,
-    }),
-  ]);
+  const prioritasTinggi = assigned
+    .filter((x: any) => ["MENUNGGU", "DIPROSES"].includes(x.status) && ["TINGGI", "HIGH"].includes(x.priority))
+    .sort((a: any, b: any) => a.createdAt.getTime() - b.createdAt.getTime())
+    .slice(0, 5);
 
   const completion = total > 0
     ? Math.round((selesai / total) * 100)
@@ -466,3 +431,5 @@ export default async function TechnicianDashboard() {
     </DashboardShell>
   );
 }
+
+

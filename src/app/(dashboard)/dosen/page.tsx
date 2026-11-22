@@ -1,8 +1,7 @@
-
+﻿
 import DashboardShell from "@/components/dashboard-shell";
-import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   ClipboardList,
@@ -26,28 +25,58 @@ export default async function Page() {
     redirect("/login");
   }
 
-  const [
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
+
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
+
+  const response = await fetch(
+    `${protocol}://${host}/api/dosen/dashboard`,
+    {
+      method: "GET",
+      headers: {
+        cookie: requestHeaders.get("cookie") || "",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Gagal mengambil data Dashboard Dosen: ${response.status}`
+    );
+  }
+
+  const payload = await response.json();
+
+  if (
+    !Array.isArray(payload.recentComplaints) ||
+    !["total", "menunggu", "diproses", "selesai", "ditolak"].every(
+      (key) => typeof payload[key] === "number"
+    )
+  ) {
+    throw new Error("Format data Dashboard Dosen tidak valid");
+  }
+
+  const {
     total,
     menunggu,
     diproses,
     selesai,
     ditolak,
-    recentComplaints,
-  ] = await Promise.all([
-    prisma.complaint.count(),
-    prisma.complaint.count({ where: { status: "MENUNGGU" } }),
-    prisma.complaint.count({ where: { status: "DIPROSES" } }),
-    prisma.complaint.count({ where: { status: "SELESAI" } }),
-    prisma.complaint.count({ where: { status: "DITOLAK" } }),
-    prisma.complaint.findMany({
-      take: 5,
-      orderBy: { createdAt: "desc" },
-      include: {
-        reporter: { select: { name: true } },
-        facility: { select: { name: true } },
-      },
-    }),
-  ]);
+  } = payload;
+
+  const recentComplaints = payload.recentComplaints.map(
+    (item: any) => ({
+      ...item,
+      createdAt: new Date(item.createdAt),
+    })
+  );
 
   const cards = [
     {
@@ -239,7 +268,7 @@ export default async function Page() {
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {recentComplaints.map((item) => (
+              {recentComplaints.map((item: any) => (
                 <div
                   key={item.id}
                   className="flex flex-wrap items-center justify-between gap-4 p-5"
@@ -249,7 +278,7 @@ export default async function Page() {
                       {item.title}
                     </h3>
                     <p className="mt-1 text-sm text-slate-500">
-                      {item.reporter.name} · {item.facility?.name || item.location}
+                      {item.reporter.name} Â· {item.facility?.name || item.location}
                     </p>
                     <p className="mt-1 text-xs text-slate-400">
                       {formatDate(item.createdAt)}
@@ -268,3 +297,5 @@ export default async function Page() {
     </DashboardShell>
   );
 }
+
+

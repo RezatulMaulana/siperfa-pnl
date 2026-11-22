@@ -1,8 +1,6 @@
-
-import DashboardShell from "@/components/dashboard-shell";
+﻿import DashboardShell from "@/components/dashboard-shell";
 import FacilityManager from "./facility-manager";
-import { prisma } from "@/lib/prisma";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
@@ -20,22 +18,42 @@ export default async function FasilitasPage() {
     redirect("/login");
   }
 
-  const facilities = await prisma.facility.findMany({
-    include: {
-      _count: {
-        select: {
-          complaints: true,
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
 
-  const items = facilities.map((facility) => ({
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
+
+  const response = await fetch(
+    `${protocol}://${host}/api/fasilitas`,
+    {
+      method: "GET",
+      headers: {
+        cookie: requestHeaders.get("cookie") || "",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Gagal mengambil data fasilitas: ${response.status}`
+    );
+  }
+
+  const payload = await response.json();
+
+  if (!Array.isArray(payload.facilities)) {
+    throw new Error("Format data fasilitas tidak valid");
+  }
+
+  const items = payload.facilities.map((facility: any) => ({
     ...facility,
-    createdAt: facility.createdAt.toISOString(),
+    createdAt: new Date(facility.createdAt).toISOString(),
   }));
 
   return (

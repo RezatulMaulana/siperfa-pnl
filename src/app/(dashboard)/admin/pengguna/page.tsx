@@ -1,8 +1,6 @@
-
-import DashboardShell from "@/components/dashboard-shell";
+﻿import DashboardShell from "@/components/dashboard-shell";
 import UserManager from "./user-manager";
-import { prisma } from "@/lib/prisma";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
@@ -22,29 +20,42 @@ export default async function Page() {
     redirect("/login");
   }
 
-  const users = await prisma.user.findMany({
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      createdAt: true,
-      _count: {
-        select: {
-          complaints: true,
-          assignments: true,
-          notifications: true,
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
 
-  const initialUsers = users.map((user) => ({
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
+
+  const response = await fetch(
+    `${protocol}://${host}/api/pengguna`,
+    {
+      method: "GET",
+      headers: {
+        cookie: requestHeaders.get("cookie") || "",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Gagal mengambil data pengguna: ${response.status}`
+    );
+  }
+
+  const payload = await response.json();
+
+  if (!Array.isArray(payload.users)) {
+    throw new Error("Format data pengguna tidak valid");
+  }
+
+  const initialUsers = payload.users.map((user: any) => ({
     ...user,
-    createdAt: user.createdAt.toISOString(),
+    createdAt: new Date(user.createdAt).toISOString(),
   }));
 
   return (

@@ -1,9 +1,8 @@
-
+﻿
 import DashboardShell from "@/components/dashboard-shell";
 import TechnicianTaskManager from "./technician-task-manager";
-import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -24,26 +23,23 @@ export default async function Page() {
     redirect("/login");
   }
 
-  const complaints = await prisma.complaint.findMany({
-    where: {
-      technicianId: user.id,
-    },
-    include: {
-      reporter: {
-        select: {
-          name: true,
-          email: true,
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
+  const h = await headers();
+  const host = h.get("host");
+  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
+  if (!host) throw new Error("Host tidak ditemukan");
 
-  const tasks = complaints.map((item) => ({
+  const response = await fetch(`${protocol}://${host}/api/pengaduan`, {
+    headers: { cookie: h.get("cookie") || "" },
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error("Gagal mengambil tugas teknisi");
+
+  const complaints: any[] = await response.json();
+  if (!Array.isArray(complaints)) throw new Error("Format tugas tidak valid");
+
+  const tasks = complaints.map((item: any) => ({
     ...item,
-    createdAt: item.createdAt.toISOString(),
+    createdAt: new Date(item.createdAt).toISOString(),
   }));
 
   const total = complaints.length;
@@ -110,3 +106,4 @@ export default async function Page() {
     </DashboardShell>
   );
 }
+

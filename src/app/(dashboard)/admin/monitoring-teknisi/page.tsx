@@ -1,9 +1,7 @@
-
-import DashboardShell from "@/components/dashboard-shell";
+﻿import DashboardShell from "@/components/dashboard-shell";
 import TechnicianMonitor from "./technician-monitor";
-import { prisma } from "@/lib/prisma";
+import { cookies, headers } from "next/headers";
 import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -22,93 +20,41 @@ export default async function MonitoringTeknisiPage() {
     redirect("/login");
   }
 
-  const [technicians, complaints] = await Promise.all([
-    prisma.user.findMany({
-      where: { role: "TEKNISI" },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        createdAt: true,
-      },
-      orderBy: { name: "asc" },
-    }),
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
 
-    prisma.complaint.findMany({
-      where: {
-        technicianId: { not: null },
-      },
-      include: {
-        reporter: {
-          select: {
-            name: true,
-            email: true,
-          },
-        },
-        technician: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        facility: {
-          select: {
-            name: true,
-            location: true,
-          },
-        },
-      },
-      orderBy: {
-        updatedAt: "desc",
-      },
-    }),
-  ]);
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
 
-  const technicianData = technicians.map((technician) => {
-    const assignedTasks = complaints.filter(
-      (item) => item.technicianId === technician.id
+  const response = await fetch(
+    `${protocol}://${host}/api/admin/monitoring-teknisi`,
+    {
+      method: "GET",
+      headers: {
+        cookie: requestHeaders.get("cookie") || "",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Gagal mengambil data monitoring teknisi: ${response.status}`
     );
+  }
 
-    return {
-      ...technician,
-      createdAt: technician.createdAt.toISOString(),
-      total: assignedTasks.length,
-      menunggu: assignedTasks.filter(
-        (item) => item.status === "MENUNGGU"
-      ).length,
-      diproses: assignedTasks.filter(
-        (item) => item.status === "DIPROSES"
-      ).length,
-      selesai: assignedTasks.filter(
-        (item) => item.status === "SELESAI"
-      ).length,
-      ditolak: assignedTasks.filter(
-        (item) => item.status === "DITOLAK"
-      ).length,
-    };
-  });
+  const payload = await response.json();
 
-  const taskData = complaints.map((item) => ({
-    id: item.id,
-    title: item.title,
-    category: item.category,
-    description: item.description,
-    location: item.location,
-    priority: item.priority,
-    status: item.status,
-    technicianReport: item.technicianReport,
-    response: item.response,
-    createdAt: item.createdAt.toISOString(),
-    updatedAt: item.updatedAt.toISOString(),
-    reporterName: item.reporter.name,
-    reporterEmail: item.reporter.email,
-    technicianId: item.technician?.id ?? "",
-    technicianName: item.technician?.name ?? "Belum ditugaskan",
-    technicianEmail: item.technician?.email ?? "",
-    facilityName: item.facility?.name ?? "",
-    facilityLocation: item.facility?.location ?? "",
-  }));
+  if (
+    !Array.isArray(payload.technicians) ||
+    !Array.isArray(payload.tasks)
+  ) {
+    throw new Error("Format data monitoring teknisi tidak valid");
+  }
 
   return (
     <DashboardShell role="admin">
@@ -124,8 +70,8 @@ export default async function MonitoringTeknisiPage() {
       </div>
 
       <TechnicianMonitor
-        initialTechnicians={technicianData}
-        initialTasks={taskData}
+        initialTechnicians={payload.technicians}
+        initialTasks={payload.tasks}
       />
     </DashboardShell>
   );

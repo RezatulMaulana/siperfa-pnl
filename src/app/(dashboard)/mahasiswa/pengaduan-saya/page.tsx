@@ -1,8 +1,7 @@
-
+﻿
 import DashboardShell from "@/components/dashboard-shell";
 import ComplaintHistory from "./complaint-history";
-import { prisma } from "@/lib/prisma";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
@@ -20,28 +19,23 @@ export default async function PengaduanSayaPage() {
     redirect("/login");
   }
 
-  const data = await prisma.complaint.findMany({
-    where: {
-      reporterId: user.id,
-    },
-    include: {
-      technician: {
-        select: {
-          name: true,
-        },
-      },
-      activities: {
-        orderBy: {
-          createdAt: "asc",
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
+  const h = await headers();
+  const host = h.get("host");
+  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
+
+  if (!host) throw new Error("Host tidak ditemukan");
+
+  const response = await fetch(`${protocol}://${host}/api/pengaduan`, {
+    headers: { cookie: h.get("cookie") || "" },
+    cache: "no-store",
   });
 
-  const items = data.map((item) => ({
+  if (!response.ok) throw new Error("Gagal mengambil pengaduan");
+
+  const data = await response.json();
+  if (!Array.isArray(data)) throw new Error("Format pengaduan tidak valid");
+
+  const items = data.map((item: any) => ({
     id: item.id.slice(0, 8).toUpperCase(),
     databaseId: item.id,
 
@@ -56,17 +50,17 @@ export default async function PengaduanSayaPage() {
     technicianReport: item.technicianReport,
     technicianName: item.technician?.name ?? null,
 
-    createdAt: item.createdAt.toISOString(),
-    updatedAt: item.updatedAt.toISOString(),
+    createdAt: new Date(item.createdAt).toISOString(),
+    updatedAt: new Date(item.updatedAt).toISOString(),
 
-    activities: item.activities.map((activity) => ({
+    activities: item.activities.map((activity: any) => ({
       id: activity.id,
       title: activity.title,
       description: activity.description,
       type: activity.type,
       actorName: activity.actorName,
       actorRole: activity.actorRole,
-      createdAt: activity.createdAt.toISOString(),
+      createdAt: new Date(activity.createdAt).toISOString(),
     })),
   }));
 
@@ -87,3 +81,5 @@ export default async function PengaduanSayaPage() {
     </DashboardShell>
   );
 }
+
+

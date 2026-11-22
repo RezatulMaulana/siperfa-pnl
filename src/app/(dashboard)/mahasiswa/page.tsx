@@ -1,4 +1,4 @@
-
+﻿
 import DashboardShell from "@/components/dashboard-shell";
 import {
   ClipboardList,
@@ -12,8 +12,7 @@ import {
   Activity,
 } from "lucide-react";
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { verifyToken } from "@/lib/auth";
 import { redirect } from "next/navigation";
 
@@ -31,29 +30,34 @@ export default async function MahasiswaPage() {
     redirect("/login");
   }
 
-  const where = {
-    reporterId: user.id,
-  };
+  const h = await headers();
+  const host = h.get("host");
+  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
 
-  const [
-    total,
-    menunggu,
-    diproses,
-    selesai,
-    ditolak,
-    terbaru,
-  ] = await Promise.all([
-    prisma.complaint.count({ where }),
-    prisma.complaint.count({ where: { ...where, status: "MENUNGGU" } }),
-    prisma.complaint.count({ where: { ...where, status: "DIPROSES" } }),
-    prisma.complaint.count({ where: { ...where, status: "SELESAI" } }),
-    prisma.complaint.count({ where: { ...where, status: "DITOLAK" } }),
-    prisma.complaint.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: 5,
-    }),
-  ]);
+  if (!host) throw new Error("Host tidak ditemukan");
+
+  const response = await fetch(`${protocol}://${host}/api/pengaduan`, {
+    headers: { cookie: h.get("cookie") || "" },
+    cache: "no-store",
+  });
+
+  if (!response.ok) throw new Error("Gagal mengambil pengaduan mahasiswa");
+
+  const data = await response.json();
+  if (!Array.isArray(data)) throw new Error("Format data tidak valid");
+
+  const studentComplaints = data.map((item: any) => ({
+    ...item,
+    createdAt: new Date(item.createdAt),
+    updatedAt: new Date(item.updatedAt),
+  }));
+
+  const total = studentComplaints.length;
+  const menunggu = studentComplaints.filter((x: any) => x.status === "MENUNGGU").length;
+  const diproses = studentComplaints.filter((x: any) => x.status === "DIPROSES").length;
+  const selesai = studentComplaints.filter((x: any) => x.status === "SELESAI").length;
+  const ditolak = studentComplaints.filter((x: any) => x.status === "DITOLAK").length;
+  const terbaru = studentComplaints.slice(0, 5);
 
   const completion = total > 0
     ? Math.round((selesai / total) * 100)
@@ -413,3 +417,5 @@ export default async function MahasiswaPage() {
     </DashboardShell>
   );
 }
+
+

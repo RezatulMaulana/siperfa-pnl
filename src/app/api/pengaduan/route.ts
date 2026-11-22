@@ -1,4 +1,4 @@
-
+﻿
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/session";
@@ -184,6 +184,7 @@ export async function GET() {
           },
         },
         facility: true,
+        activities: { orderBy: { createdAt: "asc" } },
       },
       orderBy: {
         createdAt: "desc",
@@ -661,6 +662,7 @@ export async function PATCH(req: NextRequest) {
           },
         },
         facility: true,
+        activities: { orderBy: { createdAt: "asc" } },
       },
     });
 
@@ -810,3 +812,4 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+

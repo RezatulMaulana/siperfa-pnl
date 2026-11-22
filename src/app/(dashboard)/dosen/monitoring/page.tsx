@@ -1,9 +1,7 @@
-
-import DashboardShell from "@/components/dashboard-shell";
+﻿import DashboardShell from "@/components/dashboard-shell";
 import MonitoringManager from "../monitoring-manager";
-import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -20,49 +18,38 @@ export default async function Page() {
     redirect("/login");
   }
 
-  const complaints = await prisma.complaint.findMany({
-    include: {
-      reporter: {
-        select: {
-          name: true,
-          email: true,
-        },
-      },
-      technician: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-      facility: {
-        select: {
-          id: true,
-          name: true,
-          category: true,
-          location: true,
-        },
-      },
-      activities: {
-        orderBy: {
-          createdAt: "asc",
-        },
-      },
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
 
-  const complaintData = complaints.map((item) => ({
-    ...item,
-    createdAt: item.createdAt.toISOString(),
-    updatedAt: item.updatedAt.toISOString(),
-    activities: item.activities.map((activity) => ({
-      ...activity,
-      createdAt: activity.createdAt.toISOString(),
-    })),
-  }));
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
+
+  const response = await fetch(
+    `${protocol}://${host}/api/dosen/monitoring`,
+    {
+      method: "GET",
+      headers: {
+        cookie: requestHeaders.get("cookie") || "",
+      },
+      cache: "no-store",
+    }
+  );
+
+  if (!response.ok) {
+    throw new Error(
+      `Gagal mengambil data monitoring Dosen: ${response.status}`
+    );
+  }
+
+  const payload = await response.json();
+
+  if (!Array.isArray(payload.complaints)) {
+    throw new Error("Format data monitoring Dosen tidak valid");
+  }
 
   return (
     <DashboardShell role="dosen">
@@ -76,7 +63,7 @@ export default async function Page() {
         </div>
       </div>
 
-      <MonitoringManager complaints={complaintData} />
+      <MonitoringManager complaints={payload.complaints} />
     </DashboardShell>
   );
 }

@@ -1,9 +1,7 @@
-
-import DashboardShell from "@/components/dashboard-shell";
+﻿import DashboardShell from "@/components/dashboard-shell";
 import ComplaintManager from "./complaint-manager";
-import { prisma } from "@/lib/prisma";
 import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -22,46 +20,69 @@ export default async function Page() {
     redirect("/login");
   }
 
-  const [complaints, technicians] = await Promise.all([
-    prisma.complaint.findMany({
-      include: {
-        reporter: {
-          select: {
-            name: true,
-            email: true,
-          },
-        },
-        technician: {
-          select: {
-            id: true,
-            name: true,
-          },
-        },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    }),
+  const requestHeaders = await headers();
+  const host = requestHeaders.get("host");
+  const protocol =
+    requestHeaders.get("x-forwarded-proto") ||
+    (process.env.VERCEL ? "https" : "http");
 
-    prisma.user.findMany({
-      where: {
-        role: "TEKNISI",
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-      },
-      orderBy: {
-        name: "asc",
-      },
+  if (!host) {
+    throw new Error("Host request tidak ditemukan");
+  }
+
+  const cookieHeader = requestHeaders.get("cookie") || "";
+  const baseUrl = `${protocol}://${host}`;
+
+  const [complaintsResponse, usersResponse] = await Promise.all([
+    fetch(`${baseUrl}/api/pengaduan`, {
+      method: "GET",
+      headers: { cookie: cookieHeader },
+      cache: "no-store",
+    }),
+    fetch(`${baseUrl}/api/pengguna`, {
+      method: "GET",
+      headers: { cookie: cookieHeader },
+      cache: "no-store",
     }),
   ]);
 
-  const complaintData = complaints.map((item) => ({
+  if (!complaintsResponse.ok) {
+    throw new Error(
+      `Gagal mengambil data pengaduan: ${complaintsResponse.status}`
+    );
+  }
+
+  if (!usersResponse.ok) {
+    throw new Error(
+      `Gagal mengambil data teknisi: ${usersResponse.status}`
+    );
+  }
+
+  const [complaints, usersPayload] = await Promise.all([
+    complaintsResponse.json(),
+    usersResponse.json(),
+  ]);
+
+  if (!Array.isArray(complaints)) {
+    throw new Error("Format data pengaduan tidak valid");
+  }
+
+  if (!Array.isArray(usersPayload.users)) {
+    throw new Error("Format data pengguna tidak valid");
+  }
+
+  const technicians = usersPayload.users
+    .filter((item: any) => item.role === "TEKNISI")
+    .map((item: any) => ({
+      id: item.id,
+      name: item.name,
+      email: item.email,
+    }));
+
+  const complaintData = complaints.map((item: any) => ({
     ...item,
-    createdAt: item.createdAt.toISOString(),
-    updatedAt: item.updatedAt.toISOString(),
+    createdAt: new Date(item.createdAt).toISOString(),
+    updatedAt: new Date(item.updatedAt).toISOString(),
   }));
 
   return (
