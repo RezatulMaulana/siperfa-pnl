@@ -1,5 +1,6 @@
 ﻿
 import { NextRequest, NextResponse } from "next/server";
+import { put } from "@vercel/blob";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/session";
 import type { Prisma } from "@prisma/client";
@@ -293,9 +294,9 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (photo.size > 5 * 1024 * 1024) {
+        if (photo.size > 4 * 1024 * 1024) {
           return jsonError(
-            "Ukuran foto maksimal 5 MB.",
+            "Ukuran foto maksimal 4 MB.",
             400
           );
         }
@@ -319,24 +320,11 @@ export async function POST(req: NextRequest) {
               : ".jpg";
 
         const fileName = `${randomUUID()}${extension}`;
-
-        const uploadDirectory = path.join(
-          process.cwd(),
-          "public",
-          "uploads"
-        );
-
-        await mkdir(uploadDirectory, {
-          recursive: true,
+        const blob = await put(`pengaduan/${fileName}`, bytes, {
+          access: "private",
+          contentType: photo.type,
         });
-
-        await writeFile(
-          path.join(uploadDirectory, fileName),
-          bytes,
-          { flag: "wx" }
-        );
-
-        photoUrl = `/uploads/${fileName}`;
+        photoUrl = `/api/pengaduan/foto?pathname=${encodeURIComponent(blob.pathname)}`;
       }
     }
 
@@ -812,4 +800,6 @@ export async function PATCH(req: NextRequest) {
     );
   }
 }
+
+
 
