@@ -1,4 +1,4 @@
-﻿
+
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -24,8 +24,6 @@ export default function BuatPengaduanPage() {
   const [success, setSuccess] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
-  const [video, setVideo] = useState<File | null>(null);
-  const [videoPreview, setVideoPreview] = useState("");
 
   useEffect(() => {
     if (!photo) {
@@ -66,38 +64,6 @@ export default function BuatPengaduanPage() {
     setPhoto(file);
   }
 
-  useEffect(() => {
-    if (!video) {
-      setVideoPreview("");
-      return;
-    }
-
-    const objectUrl = URL.createObjectURL(video);
-    setVideoPreview(objectUrl);
-
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [video]);
-
-  function handleVideo(file: File | null) {
-    setError("");
-
-    if (!file) {
-      setVideo(null);
-      return;
-    }
-
-    if (!file.type.startsWith("video/")) {
-      setError("Pilih file video yang valid.");
-      return;
-    }
-
-    if (file.size > 50 * 1024 * 1024) {
-      setError("Ukuran video maksimal 50 MB.");
-      return;
-    }
-
-    setVideo(file);
-  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
@@ -110,10 +76,6 @@ export default function BuatPengaduanPage() {
 
     if (photo) {
       formData.set("photo", photo);
-    }
-
-    if (video) {
-      formData.set("video", video);
     }
 
     try {
@@ -136,7 +98,6 @@ export default function BuatPengaduanPage() {
 
       formElement.reset();
       setPhoto(null);
-      setVideo(null);
 
       setTimeout(() => {
         router.push("/mahasiswa/pengaduan-saya");
@@ -332,7 +293,7 @@ export default function BuatPengaduanPage() {
                   </strong>
 
                   <small>
-                    JPG, PNG, WEBP Â· Maksimal 5 MB
+                    JPG, PNG, WEBP · Maksimal 5 MB
                   </small>
 
                   <input
@@ -410,7 +371,7 @@ export default function BuatPengaduanPage() {
                       wordBreak: "break-word",
                     }}
                   >
-                    {photo?.name} Â·{" "}
+                    {photo?.name} ·{" "}
                     {photo
                       ? (photo.size / (1024 * 1024)).toFixed(2)
                       : "0"}{" "}
@@ -419,82 +380,6 @@ export default function BuatPengaduanPage() {
                 </div>
               )}
             </div>
-          </div>
-
-          <div className="field full">
-            <label>Video Bukti Kerusakan (Opsional)</label>
-
-            {!videoPreview ? (
-              <label
-                style={{
-                  border: "2px dashed #cbd8e9",
-                  borderRadius: 13,
-                  padding: "24px 15px",
-                  background: "#f8faff",
-                  textAlign: "center",
-                  color: "#718096",
-                  cursor: "pointer",
-                  display: "block",
-                }}
-              >
-                <strong
-                  style={{
-                    display: "block",
-                    color: "#2463eb",
-                    fontSize: 13,
-                  }}
-                >
-                  Rekam atau pilih video
-                </strong>
-                <small>Video maksimal 50 MB</small>
-                <input
-                  type="file"
-                  accept="video/*"
-                  capture="environment"
-                  style={{ display: "none" }}
-                  onChange={(e) =>
-                    handleVideo(e.target.files?.[0] || null)
-                  }
-                />
-              </label>
-            ) : (
-              <div
-                style={{
-                  border: "1px solid #dfe6ef",
-                  borderRadius: 12,
-                  padding: 14,
-                  background: "#f8faff",
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setVideo(null)}
-                  className="btn secondary"
-                  style={{ marginBottom: 12 }}
-                >
-                  Hapus Video
-                </button>
-
-                <video
-                  src={videoPreview}
-                  controls
-                  style={{
-                    width: "100%",
-                    maxHeight: 300,
-                    borderRadius: 9,
-                    background: "#e9eef5",
-                  }}
-                />
-
-                <p style={{ fontSize: 11, color: "#718096" }}>
-                  {video?.name} ·{" "}
-                  {video
-                    ? (video.size / (1024 * 1024)).toFixed(2)
-                    : "0"}{" "}
-                  MB
-                </p>
-              </div>
-            )}
           </div>
 
           {error && (
@@ -580,8 +465,3 @@ export default function BuatPengaduanPage() {
     </DashboardShell>
   );
 }
-
-
-
-
-
