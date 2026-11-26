@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -41,7 +40,7 @@ model Facility {
   category    String      @default("LAINNYA")
   location    String
   condition   String      @default("BAIK")
-  description String? @db.Text
+  description String?     @db.Text
   complaints  Complaint[]
   createdAt   DateTime    @default(now())
 }
@@ -49,35 +48,36 @@ model Facility {
 model Complaint {
   id               String             @id @default(cuid())
   title            String
-  category         String?
-  description      String @db.Text
-  photoUrl         String?
-  location         String
-  priority         String             @default("SEDANG")
-  status           ComplaintStatus    @default(MENUNGGU)
+  category          String?
+  description      String             @db.Text
+  photoUrl          String?
+  videoUrl          String?
+  location           String
+  priority           String             @default("SEDANG")
+  status             ComplaintStatus    @default(MENUNGGU)
 
-  reporterId       String
-  reporter         User               @relation("Reporter", fields: [reporterId], references: [id])
+  reporterId         String
+  reporter           User               @relation("Reporter", fields: [reporterId], references: [id])
 
-  technicianId     String?
-  technician       User?              @relation("Technician", fields: [technicianId], references: [id])
+  technicianId       String?
+  technician         User?              @relation("Technician", fields: [technicianId], references: [id])
 
-  facilityId       String?
-  facility         Facility?          @relation(fields: [facilityId], references: [id])
+  facilityId         String?
+  facility           Facility?          @relation(fields: [facilityId], references: [id])
 
-  response         String? @db.Text
-  technicianReport String? @db.Text
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  response           String?             @db.Text
+  technicianReport   String?             @db.Text
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
-  notifications    Notification[]
-  activities       ComplaintActivity[]
+  notifications      Notification[]
+  activities         ComplaintActivity[]
 }
 
 model Notification {
   id          String    @id @default(cuid())
   title       String
-  message     String @db.Text
+  message     String    @db.Text
   type        String    @default("INFO")
   isRead      Boolean   @default(false)
 
@@ -100,7 +100,7 @@ model ComplaintActivity {
   complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
 
   title       String
-  description String @db.Text
+  description String    @db.Text
   type        String    @default("INFO")
 
   actorName   String
