@@ -1,37 +1,42 @@
 import Link from "next/link";
 import {
+  ArrowDown,
   ArrowRight,
-  ClipboardList,
-  Image as ImageIcon,
   CheckCircle2,
+  ClipboardList,
   Clock3,
+  Image as ImageIcon,
   ShieldCheck,
   Wrench,
+  Zap,
 } from "lucide-react";
 
 const features = [
   {
     icon: ClipboardList,
+    number: "01",
     title: "Pengaduan Terstruktur",
     description:
-      "Sampaikan laporan kerusakan fasilitas melalui formulir pengaduan yang terstruktur.",
+      "Sampaikan laporan kerusakan fasilitas melalui formulir yang jelas dan terstruktur.",
   },
   {
     icon: ImageIcon,
+    number: "02",
     title: "Bukti Foto dan Video",
     description:
       "Sertakan foto atau video untuk membantu menjelaskan kondisi fasilitas yang dilaporkan.",
   },
   {
     icon: Clock3,
+    number: "03",
     title: "Pantau Status",
     description:
-      "Lihat status pengaduan yang tercatat, mulai dari Menunggu hingga selesai ditangani.",
+      "Pantau perkembangan laporan, mulai dari Menunggu hingga selesai ditangani.",
   },
 ];
 
 const steps = [
-  "Masuk ke akun SIPERFA-PNL",
+  "Masuk menggunakan akun terdaftar",
   "Isi formulir pengaduan fasilitas",
   "Tambahkan bukti foto atau video jika diperlukan",
   "Pantau perkembangan status pengaduan",
@@ -39,171 +44,251 @@ const steps = [
 
 export default function LandingPage() {
   return (
-    <main className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Navigasi */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+    <main className="landing-page min-h-screen overflow-hidden bg-[#071326] text-white">
+      <style>{`
+        @keyframes landing-fade-up {
+          from { opacity: 0; transform: translateY(24px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes landing-float {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-10px); }
+        }
+        @keyframes landing-pulse {
+          0%, 100% { opacity: .45; transform: scale(1); }
+          50% { opacity: .75; transform: scale(1.08); }
+        }
+        .landing-enter {
+          animation: landing-fade-up .75s cubic-bezier(.2,.7,.2,1) both;
+        }
+        .landing-delay-1 { animation-delay: .12s; }
+        .landing-delay-2 { animation-delay: .24s; }
+        .landing-delay-3 { animation-delay: .36s; }
+        .landing-float { animation: landing-float 6s ease-in-out infinite; }
+        .landing-glow { animation: landing-pulse 7s ease-in-out infinite; }
+        .landing-card {
+          transition: transform .25s ease, border-color .25s ease, background .25s ease;
+        }
+        .landing-card:hover {
+          transform: translateY(-6px);
+          border-color: rgba(96,165,250,.45);
+          background: rgba(17,39,69,.9);
+        }
+        .landing-button {
+          transition: transform .2s ease, box-shadow .2s ease, background .2s ease;
+        }
+        .landing-button:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 12px 35px rgba(37,99,235,.28);
+        }
+        .landing-button:active { transform: translateY(0); }
+        @media (prefers-reduced-motion: reduce) {
+          .landing-page *, .landing-page *::before, .landing-page *::after {
+            animation-duration: .01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: .01ms !important;
+            scroll-behavior: auto !important;
+          }
+        }
+      `}</style>
+
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="landing-glow absolute -right-40 -top-40 h-[520px] w-[520px] rounded-full bg-blue-600/20 blur-[120px]" />
+        <div className="landing-glow absolute -left-48 top-[600px] h-[420px] w-[420px] rounded-full bg-cyan-500/10 blur-[120px]" />
+        <div
+          className="absolute inset-0 opacity-[0.035]"
+          style={{
+            backgroundImage:
+              "linear-gradient(rgba(148,163,184,.5) 1px, transparent 1px), linear-gradient(90deg, rgba(148,163,184,.5) 1px, transparent 1px)",
+            backgroundSize: "48px 48px",
+          }}
+        />
+      </div>
+
+      <header className="relative z-10 border-b border-white/10 bg-[#071326]/75 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-5 py-4 sm:px-8">
           <Link href="/" className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-900 text-white">
-              <Wrench size={23} />
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-400 to-blue-700 shadow-lg shadow-blue-900/40">
+              <Wrench size={22} className="text-white" />
             </div>
             <div>
-              <p className="text-lg font-bold tracking-tight">SIPERFA-PNL</p>
-              <p className="text-xs text-slate-500">
-                Sistem Pengaduan Fasilitas
-              </p>
+              <p className="text-base font-bold tracking-wide">SIPERFA-PNL</p>
+              <p className="text-xs text-slate-400">Sistem Pengaduan Fasilitas</p>
             </div>
           </Link>
 
-          <nav className="flex items-center gap-5">
+          <nav className="flex items-center gap-3 sm:gap-7">
             <a
               href="#fitur"
-              className="hidden text-sm font-medium text-slate-600 hover:text-blue-900 sm:inline"
+              className="hidden text-sm text-slate-300 transition hover:text-white sm:inline"
             >
               Fitur
             </a>
             <a
               href="#alur"
-              className="hidden text-sm font-medium text-slate-600 hover:text-blue-900 sm:inline"
+              className="hidden text-sm text-slate-300 transition hover:text-white sm:inline"
             >
               Alur Pengaduan
             </a>
             <Link
               href="/login"
-              className="rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+              className="landing-button inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-bold text-[#0b1830] sm:px-5"
             >
-              Masuk
+              Masuk <ArrowRight size={16} />
             </Link>
           </nav>
         </div>
       </header>
 
-      {/* Hero */}
-      <section className="overflow-hidden bg-white">
-        <div className="mx-auto grid max-w-7xl items-center gap-12 px-6 py-20 md:grid-cols-2 md:py-28">
-          <div>
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full bg-blue-50 px-4 py-2 text-sm font-medium text-blue-900">
-              <ShieldCheck size={17} />
-              Layanan pengaduan fasilitas kampus
+      <section className="relative z-10">
+        <div className="mx-auto grid max-w-7xl items-center gap-14 px-5 py-20 sm:px-8 md:grid-cols-2 md:py-28">
+          <div className="landing-enter">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-blue-300/20 bg-blue-400/10 px-4 py-2 text-sm font-medium text-blue-200">
+              <span className="h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_12px_rgba(103,232,249,.8)]" />
+              Layanan digital Politeknik Negeri Lhokseumawe
             </div>
 
-            <h1 className="max-w-2xl text-4xl font-extrabold leading-tight tracking-tight md:text-5xl">
-              Laporkan Kerusakan Fasilitas
-              <span className="text-blue-900"> dengan Mudah</span>
+            <h1 className="max-w-2xl text-4xl font-extrabold leading-[1.12] tracking-tight sm:text-5xl lg:text-6xl">
+              Fasilitas kampus
+              <span className="block bg-gradient-to-r from-blue-300 via-cyan-200 to-white bg-clip-text text-transparent">
+                lebih terjaga.
+              </span>
+              <span className="mt-2 block text-slate-300">
+                Laporan lebih mudah.
+              </span>
             </h1>
 
-            <p className="mt-6 max-w-xl text-lg leading-8 text-slate-600">
-              SIPERFA-PNL membantu proses penyampaian pengaduan dan pemantauan
-              status kerusakan fasilitas di lingkungan Politeknik Negeri
-              Lhokseumawe melalui satu sistem berbasis web.
+            <p className="mt-6 max-w-xl text-base leading-8 text-slate-400 sm:text-lg">
+              SIPERFA-PNL membantu sivitas kampus menyampaikan pengaduan
+              kerusakan fasilitas dan memantau status penanganannya melalui
+              satu sistem berbasis web.
             </p>
 
-            <div className="mt-8 flex flex-wrap gap-4">
+            <div className="mt-9 flex flex-wrap gap-4">
               <Link
                 href="/login"
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-900 px-6 py-3.5 font-semibold text-white transition hover:bg-blue-800"
+                className="landing-button inline-flex items-center gap-3 rounded-xl bg-gradient-to-r from-blue-600 to-blue-500 px-6 py-3.5 font-semibold text-white"
               >
-                Mulai Pengaduan
-                <ArrowRight size={18} />
+                Mulai Pengaduan <ArrowRight size={18} />
               </Link>
               <a
                 href="#alur"
-                className="rounded-lg border border-slate-300 px-6 py-3.5 font-semibold text-slate-700 transition hover:bg-slate-100"
+                className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-6 py-3.5 font-semibold text-slate-200 transition hover:border-white/30 hover:bg-white/5"
               >
-                Lihat Alur
+                Lihat Alur <ArrowDown size={17} />
               </a>
             </div>
 
-            <p className="mt-5 text-sm text-slate-500">
+            <div className="mt-8 flex items-center gap-3 text-sm text-slate-500">
+              <ShieldCheck size={17} className="text-cyan-300" />
               Gunakan akun yang telah terdaftar untuk mengakses sistem.
-            </p>
+            </div>
           </div>
 
-          {/* Ilustrasi visual berbasis elemen UI */}
-          <div className="relative">
-            <div className="absolute -right-8 -top-8 h-40 w-40 rounded-full bg-blue-100 blur-3xl" />
-            <div className="absolute -bottom-8 -left-8 h-40 w-40 rounded-full bg-cyan-100 blur-3xl" />
+          <div className="landing-enter landing-delay-2 relative">
+            <div className="landing-glow absolute -inset-8 rounded-[3rem] bg-blue-500/15 blur-3xl" />
 
-            <div className="relative rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-5">
+            <div className="landing-float relative rounded-[2rem] border border-white/10 bg-gradient-to-br from-[#142744] to-[#0b192e] p-5 shadow-2xl shadow-black/30 sm:p-7">
+              <div className="flex items-start justify-between border-b border-white/10 pb-5">
                 <div>
-                  <p className="text-sm text-slate-500">Ringkasan Pengaduan</p>
+                  <p className="text-sm text-slate-400">Ringkasan Sistem</p>
                   <h2 className="mt-1 text-xl font-bold">Status Pengaduan</h2>
                 </div>
-                <div className="rounded-xl bg-blue-50 p-3 text-blue-900">
-                  <ClipboardList size={25} />
+                <div className="rounded-xl border border-blue-300/20 bg-blue-400/10 p-3 text-blue-200">
+                  <ClipboardList size={23} />
                 </div>
               </div>
 
               <div className="mt-6 space-y-3">
-                <div className="flex items-center justify-between rounded-xl bg-amber-50 p-4">
+                <div className="flex items-center justify-between rounded-2xl border border-amber-300/10 bg-amber-300/[0.06] p-4">
                   <div className="flex items-center gap-3">
-                    <Clock3 className="text-amber-700" size={20} />
-                    <span className="font-medium text-slate-700">Menunggu</span>
+                    <div className="rounded-xl bg-amber-300/10 p-2 text-amber-300">
+                      <Clock3 size={19} />
+                    </div>
+                    <span className="font-medium text-slate-200">Menunggu</span>
                   </div>
-                  <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                  <span className="rounded-full bg-amber-300/10 px-3 py-1 text-xs font-semibold text-amber-200">
                     Menunggu
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between rounded-xl bg-blue-50 p-4">
+                <div className="flex items-center justify-between rounded-2xl border border-blue-300/10 bg-blue-300/[0.06] p-4">
                   <div className="flex items-center gap-3">
-                    <Wrench className="text-blue-800" size={20} />
-                    <span className="font-medium text-slate-700">Diproses</span>
+                    <div className="rounded-xl bg-blue-300/10 p-2 text-blue-200">
+                      <Wrench size={19} />
+                    </div>
+                    <span className="font-medium text-slate-200">Diproses</span>
                   </div>
-                  <span className="rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-800">
+                  <span className="rounded-full bg-blue-300/10 px-3 py-1 text-xs font-semibold text-blue-200">
                     Diproses
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between rounded-xl bg-emerald-50 p-4">
+                <div className="flex items-center justify-between rounded-2xl border border-emerald-300/10 bg-emerald-300/[0.06] p-4">
                   <div className="flex items-center gap-3">
-                    <CheckCircle2 className="text-emerald-700" size={20} />
-                    <span className="font-medium text-slate-700">Selesai</span>
+                    <div className="rounded-xl bg-emerald-300/10 p-2 text-emerald-300">
+                      <CheckCircle2 size={19} />
+                    </div>
+                    <span className="font-medium text-slate-200">Selesai</span>
                   </div>
-                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                  <span className="rounded-full bg-emerald-300/10 px-3 py-1 text-xs font-semibold text-emerald-200">
                     Selesai
                   </span>
                 </div>
               </div>
 
-              <p className="mt-5 text-xs leading-5 text-slate-500">
-                Ilustrasi status. Data pengaduan sebenarnya ditampilkan setelah
-                pengguna masuk ke sistem.
-              </p>
+              <div className="mt-5 flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                <div className="rounded-lg bg-cyan-300/10 p-2 text-cyan-200">
+                  <Zap size={18} />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-200">
+                    Pantau laporan dengan mudah
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Ilustrasi tampilan status pengaduan
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Fitur */}
-      <section id="fitur" className="py-20">
-        <div className="mx-auto max-w-7xl px-6">
-          <div className="mx-auto max-w-2xl text-center">
-            <p className="font-semibold text-blue-900">Fitur Sistem</p>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight">
-              Pengaduan fasilitas dalam satu sistem
+      <section id="fitur" className="relative z-10 border-t border-white/5 py-20 sm:py-24">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8">
+          <div className="landing-enter mx-auto max-w-2xl text-center">
+            <p className="text-sm font-bold uppercase tracking-[0.2em] text-cyan-300">
+              Fitur Sistem
+            </p>
+            <h2 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
+              Semua pengaduan, dalam satu tempat.
             </h2>
-            <p className="mt-4 leading-7 text-slate-600">
-              Fitur utama dirancang untuk membantu penyampaian informasi
-              kerusakan dan pemantauan status pengaduan.
+            <p className="mt-4 leading-7 text-slate-400">
+              Dirancang untuk memudahkan penyampaian informasi kerusakan dan
+              pemantauan status pengaduan fasilitas kampus.
             </p>
           </div>
 
-          <div className="mt-12 grid gap-6 md:grid-cols-3">
-            {features.map((feature) => {
+          <div className="mt-12 grid gap-5 md:grid-cols-3">
+            {features.map((feature, index) => {
               const Icon = feature.icon;
 
               return (
                 <article
                   key={feature.title}
-                  className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
+                  className={`landing-card landing-enter rounded-2xl border border-white/10 bg-white/[0.035] p-7 landing-delay-${index + 1}`}
                 >
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-900">
-                    <Icon size={24} />
+                  <div className="flex items-center justify-between">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-blue-300/15 bg-blue-400/10 text-blue-200">
+                      <Icon size={23} />
+                    </div>
+                    <span className="text-sm font-semibold tracking-widest text-slate-600">
+                      {feature.number}
+                    </span>
                   </div>
-                  <h3 className="mt-5 text-lg font-bold">{feature.title}</h3>
-                  <p className="mt-3 leading-7 text-slate-600">
+                  <h3 className="mt-6 text-lg font-bold">{feature.title}</h3>
+                  <p className="mt-3 leading-7 text-slate-400">
                     {feature.description}
                   </p>
                 </article>
@@ -213,62 +298,74 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Alur */}
-      <section id="alur" className="bg-blue-950 py-20 text-white">
-        <div className="mx-auto grid max-w-7xl gap-12 px-6 md:grid-cols-2">
-          <div>
-            <p className="font-semibold text-blue-200">Alur Penggunaan</p>
-            <h2 className="mt-3 text-3xl font-bold tracking-tight">
-              Cara menyampaikan pengaduan
-            </h2>
-            <p className="mt-5 max-w-xl leading-7 text-blue-100">
-              Ikuti tahapan berikut untuk mengirim dan memantau pengaduan
-              kerusakan fasilitas melalui SIPERFA-PNL.
+      <section id="alur" className="relative z-10 border-y border-white/5 bg-white/[0.025] py-20 sm:py-24">
+        <div className="mx-auto grid max-w-7xl gap-12 px-5 sm:px-8 md:grid-cols-2">
+          <div className="landing-enter">
+            <p className="text-sm font-bold uppercase tracking-[0.2em] text-cyan-300">
+              Alur Penggunaan
             </p>
+            <h2 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
+              Dari laporan hingga penanganan.
+            </h2>
+            <p className="mt-5 max-w-xl leading-7 text-slate-400">
+              Ikuti tahapan berikut untuk menyampaikan pengaduan kerusakan
+              fasilitas melalui SIPERFA-PNL.
+            </p>
+            <Link
+              href="/login"
+              className="landing-button mt-8 inline-flex items-center gap-2 rounded-xl border border-blue-300/20 bg-blue-400/10 px-5 py-3 font-semibold text-blue-100 hover:bg-blue-400/15"
+            >
+              Masuk ke Sistem <ArrowRight size={17} />
+            </Link>
           </div>
 
           <ol className="space-y-4">
             {steps.map((step, index) => (
               <li
                 key={step}
-                className="flex items-start gap-4 rounded-xl border border-blue-800 bg-blue-900/60 p-4"
+                className="landing-card landing-enter flex items-start gap-4 rounded-2xl border border-white/10 bg-[#0c1b31] p-5"
+                style={{ animationDelay: `${0.12 * (index + 1)}s` }}
               >
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white font-bold text-blue-950">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-400 to-blue-700 text-sm font-bold text-white shadow-lg shadow-blue-950/40">
                   {index + 1}
                 </span>
-                <p className="pt-1 leading-6 text-blue-50">{step}</p>
+                <p className="pt-1 leading-6 text-slate-200">{step}</p>
               </li>
             ))}
           </ol>
         </div>
       </section>
 
-      {/* CTA */}
-      <section className="py-16">
-        <div className="mx-auto max-w-5xl px-6">
-          <div className="flex flex-col items-start justify-between gap-6 rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200 md:flex-row md:items-center md:p-10">
-            <div>
-              <h2 className="text-2xl font-bold">
-                Siap menyampaikan pengaduan?
-              </h2>
-              <p className="mt-2 text-slate-600">
-                Masuk menggunakan akun terdaftar untuk melanjutkan.
-              </p>
+      <section className="relative z-10 py-20 sm:py-24">
+        <div className="mx-auto max-w-5xl px-5 sm:px-8">
+          <div className="landing-enter relative overflow-hidden rounded-3xl border border-blue-300/20 bg-gradient-to-br from-blue-600/20 via-[#102543] to-cyan-500/10 p-8 sm:p-12">
+            <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-blue-400/15 blur-3xl" />
+            <div className="relative flex flex-col items-start justify-between gap-7 md:flex-row md:items-center">
+              <div>
+                <p className="text-sm font-semibold text-cyan-200">
+                  SIPERFA-PNL
+                </p>
+                <h2 className="mt-3 text-2xl font-bold sm:text-3xl">
+                  Mari jaga fasilitas kampus bersama.
+                </h2>
+                <p className="mt-3 max-w-xl leading-7 text-slate-300">
+                  Masuk menggunakan akun terdaftar untuk menyampaikan dan
+                  memantau pengaduan fasilitas.
+                </p>
+              </div>
+              <Link
+                href="/login"
+                className="landing-button inline-flex shrink-0 items-center gap-2 rounded-xl bg-white px-6 py-3.5 font-bold text-[#0b1830]"
+              >
+                Masuk ke Sistem <ArrowRight size={18} />
+              </Link>
             </div>
-            <Link
-              href="/login"
-              className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-blue-900 px-6 py-3 font-semibold text-white transition hover:bg-blue-800"
-            >
-              Masuk ke Sistem
-              <ArrowRight size={18} />
-            </Link>
           </div>
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-6 py-6 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+      <footer className="relative z-10 border-t border-white/10">
+        <div className="mx-auto flex max-w-7xl flex-col gap-2 px-5 py-7 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <p>© {new Date().getFullYear()} SIPERFA-PNL</p>
           <p>Politeknik Negeri Lhokseumawe</p>
         </div>
