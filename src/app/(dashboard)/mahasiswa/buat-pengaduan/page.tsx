@@ -1,4 +1,4 @@
-
+﻿
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
@@ -24,6 +24,7 @@ export default function BuatPengaduanPage() {
   const [success, setSuccess] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
+  const [video, setVideo] = useState<File | null>(null);
 
   useEffect(() => {
     if (!photo) {
@@ -64,6 +65,28 @@ export default function BuatPengaduanPage() {
     setPhoto(file);
   }
 
+  function handleVideo(file: File | null) {
+    setError("");
+
+    if (!file) {
+      setVideo(null);
+      return;
+    }
+
+    const allowedTypes = ["video/mp4", "video/quicktime", "video/webm"];
+
+    if (!allowedTypes.includes(file.type)) {
+      setError("Format video harus MP4, MOV, atau WEBM.");
+      return;
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+      setError("Ukuran video maksimal 20 MB.");
+      return;
+    }
+
+    setVideo(file);
+  }
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
@@ -76,6 +99,10 @@ export default function BuatPengaduanPage() {
 
     if (photo) {
       formData.set("photo", photo);
+    }
+
+    if (video) {
+      formData.set("video", video);
     }
 
     try {
@@ -98,6 +125,7 @@ export default function BuatPengaduanPage() {
 
       formElement.reset();
       setPhoto(null);
+      setVideo(null);
 
       setTimeout(() => {
         router.push("/mahasiswa/pengaduan-saya");
@@ -293,7 +321,7 @@ export default function BuatPengaduanPage() {
                   </strong>
 
                   <small>
-                    JPG, PNG, WEBP · Maksimal 5 MB
+                    JPG, PNG, WEBP Â· Maksimal 5 MB
                   </small>
 
                   <input
@@ -371,11 +399,59 @@ export default function BuatPengaduanPage() {
                       wordBreak: "break-word",
                     }}
                   >
-                    {photo?.name} ·{" "}
+                    {photo?.name} Â·{" "}
                     {photo
                       ? (photo.size / (1024 * 1024)).toFixed(2)
                       : "0"}{" "}
                     MB
+                  </p>
+                </div>
+              )}
+              </div>
+            <div className="field full">
+              <label>Video Bukti Kerusakan (Opsional)</label>
+
+              {!video ? (
+                <label
+                  style={{
+                    border: "2px dashed #cbd8e9",
+                    borderRadius: 13,
+                    padding: "30px 15px",
+                    background: "#f8faff",
+                    textAlign: "center",
+                    color: "#718096",
+                    cursor: "pointer",
+                    display: "block",
+                  }}
+                >
+                  <UploadCloud size={34} color="#2463eb" style={{ margin: "0 auto 10px" }} />
+                  <strong style={{ display: "block", color: "#2463eb", fontSize: 13 }}>
+                    Klik untuk memilih video
+                  </strong>
+                  <small>MP4, MOV, WEBM · Maksimal 20 MB</small>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/quicktime,video/webm"
+                    style={{ display: "none" }}
+                    onChange={(e) => handleVideo(e.target.files?.[0] || null)}
+                  />
+                </label>
+              ) : (
+                <div style={{ border: "1px solid #dfe6ef", borderRadius: 12, padding: 14, background: "#f8faff" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 12 }}>
+                    <strong style={{ fontSize: 12, color: "#2463eb" }}>Video terpilih</strong>
+                    <button type="button" onClick={() => setVideo(null)} className="btn secondary">
+                      <X size={14} />
+                      Hapus Video
+                    </button>
+                  </div>
+                  <video
+                    controls
+                    src={URL.createObjectURL(video)}
+                    style={{ width: "100%", maxHeight: 300, borderRadius: 9, background: "#e9eef5" }}
+                  />
+                  <p style={{ fontSize: 11, color: "#718096", marginBottom: 0, wordBreak: "break-word" }}>
+                    {video.name} · {(video.size / (1024 * 1024)).toFixed(2)} MB
                   </p>
                 </div>
               )}
@@ -465,3 +541,7 @@ export default function BuatPengaduanPage() {
     </DashboardShell>
   );
 }
+
+
+
+

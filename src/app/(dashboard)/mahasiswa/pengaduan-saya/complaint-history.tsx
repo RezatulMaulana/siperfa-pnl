@@ -38,6 +38,7 @@ type ComplaintItem = {
   category: string | null;
   description: string;
   photoUrl: string | null;
+  videoUrl: string | null;
   location: string;
   priority: string;
   status: string;
@@ -798,6 +799,37 @@ export default function ComplaintHistory({
                 </a>
               </DetailSection>
             )}
+
+            {/* VIDEO BUKTI */}
+{selected.videoUrl && (
+  <DetailSection title="Video Bukti">
+    <div
+      style={{
+        marginBottom: 9,
+        color: "#64748b",
+        fontSize: 12,
+      }}
+    >
+      Video yang dilampirkan pada laporan
+    </div>
+
+    <video
+      controls
+      preload="metadata"
+      playsInline
+      style={{
+        width: "100%",
+        maxHeight: 360,
+        background: "#0f172a",
+        borderRadius: 10,
+        border: "1px solid #e2e8f0",
+      }}
+    >
+      <source src={selected.videoUrl} />
+      Browser kamu tidak mendukung pemutaran video.
+    </video>
+  </DetailSection>
+)}
 
             {/* TANGGAPAN ADMIN */}
             <DetailSection title="Tanggapan Admin">

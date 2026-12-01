@@ -22,6 +22,7 @@ type Complaint = {
   location: string;
   priority: string;
   photoUrl: string | null;
+  videoUrl: string | null;
   status: string;
   response: string | null;
   technicianReport: string | null;
@@ -323,6 +324,23 @@ export default function ComplaintManager({
                   </a>
                 </div>
               )}
+
+                {selected.videoUrl && (
+  <div>
+    <label className="text-xs font-semibold text-slate-500">
+      Video Bukti
+    </label>
+    <video
+      controls
+      preload="metadata"
+      playsInline
+      className="mt-2 w-full max-h-64 rounded-xl border bg-slate-900"
+    >
+      <source src={selected.videoUrl} />
+      Browser kamu tidak mendukung pemutaran video.
+    </video>
+  </div>
+)}
 
               {/* LAPORAN TEKNISI */}
               <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">

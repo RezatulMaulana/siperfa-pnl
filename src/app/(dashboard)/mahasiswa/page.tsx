@@ -41,7 +41,11 @@ export default async function MahasiswaPage() {
     cache: "no-store",
   });
 
-  if (!response.ok) throw new Error("Gagal mengambil pengaduan mahasiswa");
+ if (!response.ok) {
+  const errorText = await response.text();
+  console.error("API PENGADUAN MAHASISWA:", response.status, errorText);
+  throw new Error(`Gagal mengambil pengaduan mahasiswa: HTTP ${response.status}`);
+}
 
   const data = await response.json();
   if (!Array.isArray(data)) throw new Error("Format data tidak valid");

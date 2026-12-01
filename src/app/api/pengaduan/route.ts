@@ -239,6 +239,7 @@ export async function POST(req: NextRequest) {
     const location = getText("location");
     const priority = getText("priority") || "SEDANG";
     const photo = form.get("photo");
+    const video = form.get("video");
 
     if (!title || !category || !description || !location) {
       return jsonError(
@@ -271,6 +272,7 @@ export async function POST(req: NextRequest) {
     }
 
     let photoUrl: string | null = null;
+    let videoUrl: string | null = null;
 
     if (photo !== null) {
       if (!(photo instanceof File)) {
@@ -328,18 +330,52 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (video instanceof File && video.size > 0) {
+  const allowedVideoTypes = [
+    "video/mp4",
+    "video/quicktime",
+    "video/webm",
+  ];
+
+  if (!allowedVideoTypes.includes(video.type)) {
+    return jsonError("Video harus berformat MP4, MOV, atau WEBM.", 400);
+  }
+
+  if (video.size > 20 * 1024 * 1024) {
+    return jsonError("Ukuran video maksimal 20 MB.", 400);
+  }
+
+  const extension =
+    video.type === "video/quicktime"
+      ? ".mov"
+      : video.type === "video/webm"
+        ? ".webm"
+        : ".mp4";
+
+  const fileName = `${randomUUID()}${extension}`;
+  const bytes = Buffer.from(await video.arrayBuffer());
+
+  const blob = await put(`pengaduan/${fileName}`, bytes, {
+    access: "private",
+    contentType: video.type,
+  });
+
+  videoUrl = `/api/pengaduan/video?pathname=${encodeURIComponent(blob.pathname)}`;
+}
+
     const complaint = await prisma.complaint.create({
-      data: {
-        title,
-        category,
-        description,
-        location,
-        priority,
-        photoUrl,
-        status: "MENUNGGU",
-        reporterId: user.id,
-      },
-    });
+   data: {
+    title,
+    category,
+    description,
+    location,
+    priority,
+    photoUrl,
+    videoUrl,
+    status: "MENUNGGU",
+    reporterId: user.id,
+  },
+});;
 
     const actorName = await getActorName(user.id);
 

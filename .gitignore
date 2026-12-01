@@ -29,3 +29,5 @@ public/uploads/
 # Lindungi sertifikat koneksi database TiDB
 certs/*
 !certs/isrgrootx1.pem
+.vercel
+.env*

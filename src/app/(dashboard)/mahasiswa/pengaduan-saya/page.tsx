@@ -43,6 +43,7 @@ export default async function PengaduanSayaPage() {
     category: item.category,
     description: item.description,
     photoUrl: item.photoUrl,
+    videoUrl: item.videoUrl ?? null,
     location: item.location,
     priority: item.priority,
     status: item.status,
