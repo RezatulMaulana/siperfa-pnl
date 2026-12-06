@@ -1,79 +1,34 @@
-﻿import DashboardShell from "@/components/dashboard-shell";
+﻿import Link from "next/link";
 import ReportManager from "./report-manager";
-import { verifyToken } from "@/lib/auth";
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+import { requireDashboardRole } from "@/lib/dashboard-guard";
+import { getAdminReportComplaints } from "@/lib/dashboard-queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
+  await requireDashboardRole("ADMIN");
 
-  if (!token) redirect("/login");
-
-  const user = await verifyToken(token);
-
-  if (!user || user.role !== "ADMIN") {
-    redirect("/login");
-  }
-
-  const requestHeaders = await headers();
-  const host = requestHeaders.get("host");
-  const protocol =
-    requestHeaders.get("x-forwarded-proto") ||
-    (process.env.VERCEL ? "https" : "http");
-
-  if (!host) {
-    throw new Error("Host request tidak ditemukan");
-  }
-
-  const response = await fetch(
-    `${protocol}://${host}/api/pengaduan`,
-    {
-      method: "GET",
-      headers: {
-        cookie: requestHeaders.get("cookie") || "",
-      },
-      cache: "no-store",
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error("Gagal mengambil data laporan pengaduan");
-  }
-
-  const complaints = await response.json();
-
-  const reportData = complaints.map((item: any) => ({
-    id: item.id,
-    title: item.title,
-    category: item.category,
-    location: item.location,
-    priority: item.priority,
-    status: item.status,
-    description: item.description,
-    createdAt: new Date(item.createdAt).toISOString(),
-    reporter: item.reporter,
-    technician: item.technician,
-    facility: item.facility
-      ? { name: item.facility.name }
-      : null,
-  }));
+  const reportData = await getAdminReportComplaints();
 
   return (
-    <DashboardShell role="admin">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">REKAPITULASI</div>
+    <>
+      <header className="admin-page-head">
+        <div className="admin-page-head__copy">
+          <nav className="admin-breadcrumb" aria-label="Breadcrumb">
+            <Link href="/admin">Ringkasan</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Laporan</span>
+          </nav>
+          <p className="admin-eyebrow">Rekapitulasi</p>
           <h1>Laporan Pengaduan</h1>
-          <p>
-            Ringkasan dan rekapitulasi penanganan kerusakan fasilitas JTI PNL.
+          <p className="admin-page-head__desc">
+            Ringkasan statistik, filter periode, dan rekapitulasi penanganan
+            kerusakan fasilitas JTI PNL.
           </p>
         </div>
-      </div>
+      </header>
 
       <ReportManager complaints={reportData} />
-    </DashboardShell>
+    </>
   );
 }

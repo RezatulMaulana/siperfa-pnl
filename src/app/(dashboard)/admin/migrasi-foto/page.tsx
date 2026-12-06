@@ -1,36 +1,31 @@
-﻿import DashboardShell from "@/components/dashboard-shell";
-import { verifyToken } from "@/lib/auth";
-import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+﻿import Link from "next/link";
+import { requireDashboardRole } from "@/lib/dashboard-guard";
+import MigratePhotosForm from "./migrate-photos-form";
 
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
-  const store = await cookies();
-  const token = store.get("siperfa-token")?.value;
-  if (!token) redirect("/login");
-
-  const user = await verifyToken(token);
-  if (!user || user.role !== "ADMIN") redirect("/login");
+  await requireDashboardRole("ADMIN");
 
   return (
-    <DashboardShell role="admin">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">PEMELIHARAAN SISTEM</div>
+    <>
+      <header className="admin-page-head">
+        <div className="admin-page-head__copy">
+          <nav className="admin-breadcrumb" aria-label="Breadcrumb">
+            <Link href="/admin">Ringkasan</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Migrasi foto</span>
+          </nav>
+          <p className="admin-eyebrow">Pemeliharaan sistem</p>
           <h1>Migrasi Foto Pengaduan</h1>
-          <p>Pindahkan foto lama ke penyimpanan Blob Private.</p>
+          <p className="admin-page-head__desc">
+            Pindahkan foto lama dari folder lokal ke penyimpanan privat Supabase
+            Storage.
+          </p>
         </div>
-      </div>
+      </header>
 
-      <form action="/api/admin/migrate-photos" method="POST" encType="multipart/form-data"
-        className="mt-6 max-w-xl rounded-2xl border bg-white p-6 space-y-4">
-        <label className="block text-sm font-semibold">Pilih lima foto lama dari folder public/uploads</label>
-        <input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required />
-        <button type="submit" className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white">
-          Pindahkan Foto ke Blob
-        </button>
-      </form>
-    </DashboardShell>
+      <MigratePhotosForm />
+    </>
   );
 }

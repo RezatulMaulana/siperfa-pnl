@@ -3,11 +3,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  const user = await getSessionUser();
+
+  if (!user || user.role !== "ADMIN") {
+    return NextResponse.json(
+      { ok: false, message: "Akses hanya untuk Admin" },
+      { status: user ? 403 : 401 }
+    );
+  }
+
   const rawUrl = process.env.DATABASE_URL;
 
   if (!rawUrl) {

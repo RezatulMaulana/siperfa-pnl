@@ -1,95 +1,54 @@
-
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
-import { verifyToken } from "@/lib/auth";
-import { prisma, connectPrismaWithRetry } from "@/lib/prisma";
+import { getAdminDashboardOverview } from "@/lib/dashboard-queries";
+import { prisma } from "@/lib/prisma";
+import { getSessionUser } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
+  const user = await getSessionUser();
 
-  if (!token) {
+  if (!user) {
     return NextResponse.json(
       { ok: false, message: "Belum login" },
-      { status: 401 }
+      { status: 401, headers: { "Cache-Control": "no-store" } }
     );
   }
 
-  const user = await verifyToken(token);
-
-  if (!user || user.role !== "ADMIN") {
+  if (user.role !== "ADMIN") {
     return NextResponse.json(
       { ok: false, message: "Akses hanya untuk Admin" },
-      { status: 403 }
+      { status: 403, headers: { "Cache-Control": "no-store" } }
     );
   }
 
   try {
-    console.log("[ADMIN API TEST] Starting");
-
-    await connectPrismaWithRetry();
-
-    const totalPengaduan = await prisma.complaint.count();
-    const menunggu = await prisma.complaint.count({
-      where: { status: "MENUNGGU" },
-    });
-    const diproses = await prisma.complaint.count({
-      where: { status: "DIPROSES" },
-    });
-    const selesai = await prisma.complaint.count({
-      where: { status: "SELESAI" },
-    });
-    const ditolak = await prisma.complaint.count({
-      where: { status: "DITOLAK" },
-    });
-
-    const fasilitas = await prisma.facility.count();
-    const totalPengguna = await prisma.user.count();
-
-    const pengaduanTerbaru = await prisma.complaint.findMany({
-      include: {
-        reporter: {
-          select: { name: true },
+    const [overview, seluruhPengaduan] = await Promise.all([
+      getAdminDashboardOverview(),
+      prisma.complaint.findMany({
+        select: {
+          category: true,
+          createdAt: true,
         },
+      }),
+    ]);
+
+    return NextResponse.json(
+      {
+        ok: true,
+        message: "Semua query dashboard berhasil",
+        statistics: overview.statistics,
+        pengaduanTerbaru: overview.pengaduanTerbaru,
+        seluruhPengaduan,
+        aktivitasTerbaru: overview.aktivitasTerbaru,
       },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-    });
-
-    const seluruhPengaduan = await prisma.complaint.findMany({
-      select: {
-        category: true,
-        createdAt: true,
-      },
-    });
-
-    const aktivitasTerbaru =
-      await prisma.complaintActivity.findMany({
-        orderBy: { createdAt: "desc" },
-        take: 8,
-      });
-
-    console.log("[ADMIN API TEST] All queries successful");
-
-    return NextResponse.json({
-      ok: true,
-      message: "Semua query dashboard berhasil",
-      statistics: {
-        totalPengaduan,
-        menunggu,
-        diproses,
-        selesai,
-        ditolak,
-        fasilitas,
-        totalPengguna,
-      },
-      pengaduanTerbaru,
-      seluruhPengaduan,
-      aktivitasTerbaru,
-    });
+      {
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
+    );
   } catch (error) {
     console.error("[ADMIN API TEST] Failed:", error);
 
@@ -104,7 +63,7 @@ export async function GET() {
         code: err.code ?? null,
         message: err.message ?? "Database error",
       },
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }

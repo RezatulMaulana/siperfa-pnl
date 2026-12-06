@@ -1,28 +1,30 @@
-
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Users,
+  Activity,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
   ClipboardList,
   Clock,
-  CheckCircle2,
-  XCircle,
-  RefreshCw,
   Eye,
-  X,
-  Wrench,
-  Search,
-  MapPin,
-  CalendarDays,
-  User,
-  Mail,
-  Building2,
   FileText,
-  Activity,
   Filter,
+  Mail,
+  MapPin,
+  RefreshCw,
   RotateCcw,
+  Search,
+  User,
+  Users,
+  Wrench,
+  X,
+  XCircle,
 } from "lucide-react";
+import BeforeAfterComparison from "@/components/before-after-comparison";
+import PaginationControls from "@/components/pagination-controls";
+import type { ComplaintMediaItem } from "@/lib/complaint-media-types";
 
 type Technician = {
   id: string;
@@ -55,6 +57,8 @@ type Task = {
   technicianEmail: string;
   facilityName: string;
   facilityLocation: string;
+  beforeMedia?: ComplaintMediaItem[];
+  afterMedia?: ComplaintMediaItem[];
 };
 
 type Props = {
@@ -70,15 +74,11 @@ const statusOptions = [
 ];
 
 function statusLabel(status: string) {
-  return (
-    statusOptions.find((item) => item.value === status)?.label ||
-    status
-  );
+  return statusOptions.find((item) => item.value === status)?.label || status;
 }
 
 function formatDate(date: string) {
   const value = new Date(date);
-
   if (Number.isNaN(value.getTime())) return "-";
 
   return value.toLocaleString("id-ID", {
@@ -90,26 +90,19 @@ function formatDate(date: string) {
   });
 }
 
-function statusClass(status: string) {
-  const classes: Record<string, string> = {
-    MENUNGGU: "bg-amber-50 text-amber-700 border-amber-200",
-    DIPROSES: "bg-blue-50 text-blue-700 border-blue-200",
-    SELESAI: "bg-green-50 text-green-700 border-green-200",
-    DITOLAK: "bg-red-50 text-red-700 border-red-200",
-  };
-
-  return classes[status] || "bg-gray-100 text-gray-600 border-gray-200";
+function statusBadgeClass(status: string) {
+  return `admin-badge admin-badge--${status.toLowerCase()}`;
 }
 
-function priorityClass(priority: string) {
-  const classes: Record<string, string> = {
-    DARURAT: "bg-red-50 text-red-700",
-    TINGGI: "bg-orange-50 text-orange-700",
-    SEDANG: "bg-amber-50 text-amber-700",
-    RENDAH: "bg-green-50 text-green-700",
-  };
-
-  return classes[priority] || "bg-gray-100 text-gray-600";
+function priorityBadgeClass(priority: string) {
+  const value = priority.toUpperCase();
+  if (value === "DARURAT" || value === "TINGGI" || value === "HIGH") {
+    return "admin-badge admin-badge--tinggi";
+  }
+  if (value === "RENDAH" || value === "LOW") {
+    return "admin-badge admin-badge--rendah";
+  }
+  return "admin-badge admin-badge--sedang";
 }
 
 export default function TechnicianMonitor({
@@ -121,22 +114,37 @@ export default function TechnicianMonitor({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("SEMUA");
   const [technicianFilter, setTechnicianFilter] = useState("SEMUA");
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
   const [selected, setSelected] = useState<Task | null>(null);
+  const detailDialogRef = useRef<HTMLDialogElement>(null);
+  const closeDetailRef = useRef<HTMLButtonElement>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
-  const stats = useMemo(
-    () => ({
+  const stats = useMemo(() => {
+    let menunggu = 0;
+    let diproses = 0;
+    let selesai = 0;
+    let ditolak = 0;
+
+    for (const item of tasks) {
+      if (item.status === "MENUNGGU") menunggu += 1;
+      else if (item.status === "DIPROSES") diproses += 1;
+      else if (item.status === "SELESAI") selesai += 1;
+      else if (item.status === "DITOLAK") ditolak += 1;
+    }
+
+    return {
       technicians: technicians.length,
       total: tasks.length,
-      menunggu: tasks.filter((item) => item.status === "MENUNGGU").length,
-      diproses: tasks.filter((item) => item.status === "DIPROSES").length,
-      selesai: tasks.filter((item) => item.status === "SELESAI").length,
-      ditolak: tasks.filter((item) => item.status === "DITOLAK").length,
-    }),
-    [technicians, tasks]
-  );
+      menunggu,
+      diproses,
+      selesai,
+      ditolak,
+    };
+  }, [technicians, tasks]);
 
   const filteredTasks = useMemo(() => {
     const keyword = search.trim().toLowerCase();
@@ -154,26 +162,41 @@ export default function TechnicianMonitor({
       ];
 
       const matchesSearch =
-        !keyword ||
-        values.some((value) =>
-          value.toLowerCase().includes(keyword)
-        );
+        !keyword || values.some((value) => value.toLowerCase().includes(keyword));
 
       const matchesStatus =
-        statusFilter === "SEMUA" ||
-        item.status === statusFilter;
+        statusFilter === "SEMUA" || item.status === statusFilter;
 
       const matchesTechnician =
         technicianFilter === "SEMUA" ||
         item.technicianId === technicianFilter;
 
-      return (
-        matchesSearch &&
-        matchesStatus &&
-        matchesTechnician
-      );
+      return matchesSearch && matchesStatus && matchesTechnician;
     });
   }, [tasks, search, statusFilter, technicianFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTasks.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedTasks = useMemo(
+    () =>
+      filteredTasks.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+      ),
+    [filteredTasks, currentPage, pageSize]
+  );
+
+  useEffect(() => {
+    const dialog = detailDialogRef.current;
+    if (!dialog) return;
+
+    if (selected && !dialog.open) {
+      dialog.showModal();
+      closeDetailRef.current?.focus();
+    } else if (!selected && dialog.open) {
+      dialog.close();
+    }
+  }, [selected]);
 
   async function refreshData() {
     setLoading(true);
@@ -181,26 +204,21 @@ export default function TechnicianMonitor({
     setErrorMessage("");
 
     try {
-      const response = await fetch(
-        "/api/admin/monitoring-teknisi",
-        { cache: "no-store" }
-      );
+      const response = await fetch("/api/admin/monitoring-teknisi", {
+        cache: "no-store",
+      });
 
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message || "Gagal memperbarui data."
-        );
+        throw new Error(result.message || "Gagal memperbarui data.");
       }
 
       const updatedTechnicians = Array.isArray(result.technicians)
         ? result.technicians
         : [];
 
-      const updatedTasks = Array.isArray(result.tasks)
-        ? result.tasks
-        : [];
+      const updatedTasks = Array.isArray(result.tasks) ? result.tasks : [];
 
       setTechnicians(updatedTechnicians);
       setTasks(updatedTasks);
@@ -209,16 +227,13 @@ export default function TechnicianMonitor({
         const updated = updatedTasks.find(
           (item: Task) => item.id === selected.id
         );
-
         setSelected(updated || null);
       }
 
       setMessage("Data monitoring berhasil diperbarui.");
     } catch (error) {
       setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Gagal memperbarui data."
+        error instanceof Error ? error.message : "Gagal memperbarui data."
       );
     } finally {
       setLoading(false);
@@ -229,157 +244,177 @@ export default function TechnicianMonitor({
     setSearch("");
     setTechnicianFilter("SEMUA");
     setStatusFilter("SEMUA");
+    setPage(1);
   }
 
+  const statItems = [
+    {
+      title: "Total teknisi",
+      value: stats.technicians,
+      description: "Teknisi terdaftar",
+      icon: Users,
+      iconClass: "admin-kpi-card__icon--blue",
+    },
+    {
+      title: "Total penugasan",
+      value: stats.total,
+      description: "Seluruh tugas tercatat",
+      icon: ClipboardList,
+      iconClass: "",
+    },
+    {
+      title: "Menunggu",
+      value: stats.menunggu,
+      description: "Belum dimulai",
+      icon: Clock,
+      iconClass: "admin-kpi-card__icon--amber",
+    },
+    {
+      title: "Dalam proses",
+      value: stats.diproses,
+      description: "Sedang diperbaiki",
+      icon: Activity,
+      iconClass: "admin-kpi-card__icon--blue",
+    },
+    {
+      title: "Selesai",
+      value: stats.selesai,
+      description: "Pekerjaan tuntas",
+      icon: CheckCircle2,
+      iconClass: "admin-kpi-card__icon--teal",
+    },
+    {
+      title: "Ditolak",
+      value: stats.ditolak,
+      description: "Pekerjaan ditolak",
+      icon: XCircle,
+      iconClass: "admin-kpi-card__icon--maroon",
+    },
+  ];
+
+  const hasActiveFilter =
+    Boolean(search.trim()) ||
+    technicianFilter !== "SEMUA" ||
+    statusFilter !== "SEMUA";
+
   return (
-    <div className="space-y-6">
+    <>
+      <section
+        className="admin-kpi-grid admin-kpi-grid--3"
+        aria-label="Statistik penugasan teknisi"
+      >
+        {statItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <div className="admin-kpi-card" key={item.title}>
+              <div className="admin-kpi-card__top">
+                <span className="admin-kpi-card__label">{item.title}</span>
+                <span
+                  className={`admin-kpi-card__icon ${item.iconClass}`}
+                  aria-hidden="true"
+                >
+                  <Icon size={16} />
+                </span>
+              </div>
+              <p className="admin-kpi-card__value">{item.value}</p>
+              <p className="admin-kpi-card__meta">{item.description}</p>
+            </div>
+          );
+        })}
+      </section>
 
-      {/* STATISTIK */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <Stat
-          title="Total Teknisi"
-          value={stats.technicians}
-          description="Jumlah teknisi terdaftar"
-          icon={<Users size={21} />}
-          color="blue"
-        />
-
-        <Stat
-          title="Total Penugasan"
-          value={stats.total}
-          description="Seluruh pekerjaan yang ditugaskan"
-          icon={<ClipboardList size={21} />}
-          color="indigo"
-        />
-
-        <Stat
-          title="Menunggu"
-          value={stats.menunggu}
-          description="Pekerjaan belum dimulai"
-          icon={<Clock size={21} />}
-          color="amber"
-        />
-
-        <Stat
-          title="Dalam Proses"
-          value={stats.diproses}
-          description="Pekerjaan sedang diperbaiki"
-          icon={<Activity size={21} />}
-          color="blue"
-        />
-
-        <Stat
-          title="Selesai"
-          value={stats.selesai}
-          description="Pekerjaan telah diselesaikan"
-          icon={<CheckCircle2 size={21} />}
-          color="green"
-        />
-
-        <Stat
-          title="Ditolak"
-          value={stats.ditolak}
-          description="Pekerjaan yang ditolak"
-          icon={<XCircle size={21} />}
-          color="red"
-        />
-      </div>
-
-      {/* RINGKASAN TEKNISI */}
-      <section className="panel">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="admin-panel">
+        <div className="admin-panel__head">
           <div>
             <h2>Ringkasan Kinerja Teknisi</h2>
-            <div className="panel-sub">
+            <p className="admin-panel__sub">
               Rekapitulasi pembagian tugas dan progres pekerjaan setiap teknisi.
-            </div>
+            </p>
           </div>
 
           <button
             type="button"
             onClick={refreshData}
             disabled={loading}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="admin-btn admin-btn--secondary"
           >
             <RefreshCw
-              size={16}
+              size={15}
               className={loading ? "animate-spin" : ""}
+              aria-hidden="true"
             />
             {loading ? "Memperbarui..." : "Perbarui Data"}
           </button>
         </div>
 
-        {message && (
-          <p className="mt-4 rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700">
+        {message ? (
+          <p
+            className="admin-alert admin-alert--success mb-4"
+            role="status"
+            aria-live="polite"
+          >
             {message}
           </p>
-        )}
+        ) : null}
 
-        {errorMessage && (
-          <p className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+        {errorMessage ? (
+          <p className="admin-alert admin-alert--error mb-4" role="alert">
             {errorMessage}
           </p>
-        )}
+        ) : null}
 
         {technicians.length === 0 ? (
-          <div className="empty">
-            <Users size={32} className="mx-auto mb-3" />
-            <p className="font-semibold">Belum ada teknisi</p>
-            <p className="mt-1 text-xs">
-              Akun teknisi yang terdaftar akan ditampilkan di sini.
-            </p>
+          <div className="admin-empty-state">
+            <Users
+              size={28}
+              style={{ margin: "0 auto", color: "var(--admin-muted)" }}
+              aria-hidden="true"
+            />
+            <strong>Belum ada teknisi</strong>
+            <p>Akun teknisi yang terdaftar akan ditampilkan di sini.</p>
           </div>
         ) : (
-          <div className="mt-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {technicians.map((technician) => (
               <div
                 key={technician.id}
-                className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 transition hover:border-blue-200 hover:shadow-sm"
+                className="admin-panel"
+                style={{
+                  background: "var(--admin-surface-subtle)",
+                  padding: "16px",
+                }}
               >
                 <div className="flex items-center gap-3">
-                  <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-600">
-                    <Wrench size={23} />
+                  <div
+                    className="admin-kpi-card__icon admin-kpi-card__icon--blue"
+                    style={{ width: "38px", height: "38px", background: "#fff" }}
+                    aria-hidden="true"
+                  >
+                    <Wrench size={17} />
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <h3 className="truncate text-sm font-bold text-slate-800">
+                    <h3
+                      className="truncate text-sm font-bold text-[#12304a]"
+                      style={{ margin: 0 }}
+                    >
                       {technician.name}
                     </h3>
-
-                    <p className="mt-1 truncate text-xs text-slate-500">
+                    <p className="truncate text-xs text-[#737373]">
                       {technician.email}
                     </p>
                   </div>
 
-                  <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
+                  <span className="admin-badge admin-badge--info">
                     {technician.total} tugas
                   </span>
                 </div>
 
-                <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  <Mini
-                    label="Menunggu"
-                    value={technician.menunggu}
-                    color="amber"
-                  />
-
-                  <Mini
-                    label="Diproses"
-                    value={technician.diproses}
-                    color="blue"
-                  />
-
-                  <Mini
-                    label="Selesai"
-                    value={technician.selesai}
-                    color="green"
-                  />
-
-                  <Mini
-                    label="Ditolak"
-                    value={technician.ditolak}
-                    color="red"
-                  />
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  <Mini label="Menunggu" value={technician.menunggu} tone="menunggu" />
+                  <Mini label="Diproses" value={technician.diproses} tone="diproses" />
+                  <Mini label="Selesai" value={technician.selesai} tone="selesai" />
+                  <Mini label="Ditolak" value={technician.ditolak} tone="ditolak" />
                 </div>
 
                 <button
@@ -388,8 +423,9 @@ export default function TechnicianMonitor({
                     setTechnicianFilter(technician.id);
                     setStatusFilter("SEMUA");
                     setSearch("");
+                    setPage(1);
                   }}
-                  className="mt-4 w-full rounded-lg border border-blue-200 px-3 py-2.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"
+                  className="admin-btn admin-btn--secondary w-full mt-3"
                 >
                   Lihat Penugasan Teknisi
                 </button>
@@ -399,46 +435,62 @@ export default function TechnicianMonitor({
         )}
       </section>
 
-      {/* DAFTAR PENUGASAN */}
-      <section className="panel">
-        <div className="flex items-start gap-3">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600">
-            <ClipboardList size={21} />
-          </div>
-
+      <section className="admin-panel">
+        <div className="admin-panel__head">
           <div>
-            <h2>Daftar Penugasan Perbaikan</h2>
-            <div className="panel-sub">
-              Daftar pengaduan yang telah ditugaskan kepada teknisi.
-            </div>
+            <h2 className="inline-flex items-center gap-2">
+              <ClipboardList
+                size={16}
+                color="var(--admin-blue)"
+                aria-hidden="true"
+              />
+              Daftar Penugasan Perbaikan
+            </h2>
+            <p className="admin-panel__sub">
+              Menampilkan {filteredTasks.length} dari {tasks.length} penugasan
+              teknisi.
+            </p>
           </div>
         </div>
 
-        {/* FILTER */}
-        <div className="mt-5 grid grid-cols-1 gap-3 lg:grid-cols-[1fr_220px_180px]">
-          <div className="relative">
-            <Search
-              size={17}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
-
+        <div className="admin-toolbar">
+          <div className="admin-search-box">
+            <Search size={16} aria-hidden="true" />
+            <label
+              htmlFor="admin-technician-search"
+              className="admin-visually-hidden"
+            >
+              Cari penugasan berdasarkan pengaduan, fasilitas, atau pelapor
+            </label>
             <input
+              id="admin-technician-search"
+              type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
               placeholder="Cari pengaduan, fasilitas, pelapor..."
-              className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-10 pr-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              className="admin-input"
             />
           </div>
 
+          <label
+            htmlFor="admin-technician-filter"
+            className="admin-visually-hidden"
+          >
+            Filter penugasan berdasarkan teknisi
+          </label>
           <select
+            id="admin-technician-filter"
             value={technicianFilter}
-            onChange={(event) =>
-              setTechnicianFilter(event.target.value)
-            }
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500"
+            onChange={(event) => {
+              setTechnicianFilter(event.target.value);
+              setPage(1);
+            }}
+            className="admin-select admin-select--auto"
           >
             <option value="SEMUA">Semua Teknisi</option>
-
             {technicians.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
@@ -446,15 +498,22 @@ export default function TechnicianMonitor({
             ))}
           </select>
 
+          <label
+            htmlFor="admin-technician-status-filter"
+            className="admin-visually-hidden"
+          >
+            Filter penugasan berdasarkan status
+          </label>
           <select
+            id="admin-technician-status-filter"
             value={statusFilter}
-            onChange={(event) =>
-              setStatusFilter(event.target.value)
-            }
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500"
+            onChange={(event) => {
+              setStatusFilter(event.target.value);
+              setPage(1);
+            }}
+            className="admin-select admin-select--auto"
           >
             <option value="SEMUA">Semua Status</option>
-
             {statusOptions.map((item) => (
               <option key={item.value} value={item.value}>
                 {item.label}
@@ -463,106 +522,82 @@ export default function TechnicianMonitor({
           </select>
         </div>
 
-        {/* FILTER AKTIF */}
-        {(search ||
-          technicianFilter !== "SEMUA" ||
-          statusFilter !== "SEMUA") && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-blue-50 px-3 py-3 text-xs text-blue-700">
-            <div className="flex items-center gap-2">
-              <Filter size={15} />
+        {hasActiveFilter ? (
+          <div className="admin-alert admin-alert--info mb-4">
+            <span className="inline-flex items-center gap-2">
+              <Filter size={14} aria-hidden="true" />
               <span>Filter penugasan sedang aktif.</span>
-            </div>
+            </span>
 
             <button
               type="button"
               onClick={resetFilters}
-              className="inline-flex items-center gap-1 font-bold hover:underline"
+              className="admin-text-link"
+              style={{
+                border: 0,
+                background: "transparent",
+                cursor: "pointer",
+                minHeight: "auto",
+              }}
             >
-              <RotateCcw size={13} />
+              <RotateCcw size={13} aria-hidden="true" />
               Reset Filter
             </button>
           </div>
-        )}
+        ) : null}
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <p className="text-xs text-slate-500">
-            Menampilkan{" "}
-            <strong className="text-slate-800">
-              {filteredTasks.length}
-            </strong>{" "}
-            dari{" "}
-            <strong className="text-slate-800">
-              {tasks.length}
-            </strong>{" "}
-            penugasan.
-          </p>
-
-          <p className="text-xs text-slate-400">
-            Data penugasan teknisi
-          </p>
-        </div>
-
-        {/* TABEL */}
-        <div className="table-wrap mt-2">
-          <table className="min-w-[900px]">
+        <div
+          className="admin-table-scroll"
+          role="region"
+          aria-label="Tabel penugasan teknisi"
+          tabIndex={0}
+        >
+          <table className="admin-data-table" style={{ minWidth: "900px" }}>
             <thead>
               <tr>
-                <th>Pengaduan</th>
-                <th>Pelapor</th>
-                <th>Teknisi</th>
-                <th>Prioritas</th>
-                <th>Status</th>
-                <th>Diperbarui</th>
-                <th>Aksi</th>
+                <th scope="col">Pengaduan</th>
+                <th scope="col">Pelapor</th>
+                <th scope="col">Teknisi</th>
+                <th scope="col">Prioritas</th>
+                <th scope="col">Status</th>
+                <th scope="col">Diperbarui</th>
+                <th scope="col">Aksi</th>
               </tr>
             </thead>
 
             <tbody>
-              {filteredTasks.map((task) => (
+              {paginatedTasks.map((task) => (
                 <tr key={task.id}>
                   <td>
-                    <strong className="text-slate-800">
-                      {task.title}
-                    </strong>
-
-                    <small className="mt-1 block text-slate-500">
-                      {task.category || "Tanpa kategori"} - {task.location}
-                    </small>
+                    <div className="admin-table-title">{task.title}</div>
+                    <div className="admin-table-sub">
+                      {task.category || "Tanpa kategori"} · {task.location}
+                    </div>
                   </td>
 
                   <td>
-                    <strong>{task.reporterName}</strong>
-
-                    <small className="mt-1 block text-slate-400">
-                      {task.reporterEmail}
-                    </small>
+                    <div className="admin-table-title">{task.reporterName}</div>
+                    <div className="admin-table-sub">{task.reporterEmail}</div>
                   </td>
 
                   <td>
-                    <strong>{task.technicianName}</strong>
-
-                    <small className="mt-1 block text-slate-400">
-                      {task.technicianEmail}
-                    </small>
+                    <div className="admin-table-title">{task.technicianName}</div>
+                    <div className="admin-table-sub">{task.technicianEmail}</div>
                   </td>
 
                   <td>
-                    <span
-                      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${priorityClass(task.priority)}`}
-                    >
+                    <span className={priorityBadgeClass(task.priority)}>
                       {task.priority}
                     </span>
                   </td>
 
                   <td>
-                    <span
-                      className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${statusClass(task.status)}`}
-                    >
+                    <span className={statusBadgeClass(task.status)}>
                       {statusLabel(task.status)}
                     </span>
                   </td>
 
-                  <td className="whitespace-nowrap">
+                  <td style={{ whiteSpace: "nowrap" }}>
                     {formatDate(task.updatedAt)}
                   </td>
 
@@ -570,157 +605,165 @@ export default function TechnicianMonitor({
                     <button
                       type="button"
                       onClick={() => setSelected(task)}
-                      className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
+                      className="admin-btn admin-btn--navy admin-btn--sm"
                     >
-                      <Eye size={14} />
+                      <Eye size={14} aria-hidden="true" />
                       Detail
                     </button>
                   </td>
                 </tr>
               ))}
 
-              {filteredTasks.length === 0 && (
+              {filteredTasks.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="py-14 text-center text-slate-500"
-                  >
-                    <ClipboardList
-                      size={34}
-                      className="mx-auto mb-3 text-slate-300"
-                    />
-
-                    <p className="font-semibold text-slate-700">
-                      Tidak ada penugasan ditemukan
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-400">
-                      Coba ubah kata kunci atau reset filter.
-                    </p>
+                  <td colSpan={7}>
+                    <div className="admin-empty-state">
+                      <ClipboardList
+                        size={28}
+                        style={{ margin: "0 auto", color: "var(--admin-muted)" }}
+                        aria-hidden="true"
+                      />
+                      <strong>
+                        {tasks.length === 0
+                          ? "Belum ada data penugasan teknisi"
+                          : "Tidak ada penugasan yang cocok dengan filter"}
+                      </strong>
+                      <p>
+                        {tasks.length === 0
+                          ? "Penugasan teknisi akan ditampilkan di sini saat tersedia."
+                          : "Ubah kriteria pencarian atau reset filter untuk melihat penugasan lain."}
+                      </p>
+                      {tasks.length > 0 && hasActiveFilter ? (
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                          className="admin-btn admin-btn--secondary admin-btn--sm mt-3"
+                        >
+                          Reset filter
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
-              )}
+              ) : null}
             </tbody>
           </table>
         </div>
+
+        <div className="admin-pagination">
+          <PaginationControls
+            currentPage={currentPage}
+            totalItems={filteredTasks.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            itemLabel="penugasan"
+            variant="admin"
+          />
+        </div>
       </section>
 
-      {/* MODAL DETAIL */}
-      {selected && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setSelected(null)}
-        >
-          <div
-            className="my-auto w-full max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
-          >
-            {/* HEADER MODAL */}
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 p-5 sm:p-6">
+      <dialog
+        ref={detailDialogRef}
+        aria-labelledby="admin-technician-detail-title"
+        className="admin-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          setSelected(null);
+        }}
+        onClose={() => setSelected(null)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setSelected(null);
+        }}
+      >
+        {selected ? (
+          <div className="admin-dialog__card admin-dialog__card--lg">
+            <div className="admin-dialog__header">
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
-                  Monitoring Teknisi
+                <p className="admin-eyebrow">
+                  ID {selected.id.slice(-8).toUpperCase()} · Monitoring Teknisi
                 </p>
-
-                <h2 className="mt-2 text-xl font-bold text-slate-800">
-                  Detail Penugasan
-                </h2>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  {selected.title}
-                </p>
-
-                <p className="mt-2 text-xs text-slate-400">
-                  ID: {selected.id.slice(-8).toUpperCase()}
-                </p>
+                <h2 id="admin-technician-detail-title">Detail Penugasan</h2>
+                <p>{selected.title}</p>
               </div>
 
               <button
                 type="button"
                 onClick={() => setSelected(null)}
-                className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100"
+                className="admin-icon-btn"
                 aria-label="Tutup detail"
+                ref={closeDetailRef}
               >
-                <X size={20} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
-            {/* ISI MODAL */}
-            <div className="max-h-[65vh] space-y-5 overflow-y-auto p-5 sm:p-6">
+            <div className="admin-dialog__body">
               <div className="flex flex-wrap gap-2">
-                <span
-                  className={`inline-flex rounded-full border px-3 py-1.5 text-xs font-bold ${statusClass(selected.status)}`}
-                >
+                <span className={statusBadgeClass(selected.status)}>
                   {statusLabel(selected.status)}
                 </span>
-
-                <span
-                  className={`inline-flex rounded-full px-3 py-1.5 text-xs font-bold ${priorityClass(selected.priority)}`}
-                >
+                <span className={priorityBadgeClass(selected.priority)}>
                   Prioritas: {selected.priority}
                 </span>
               </div>
 
               <div>
-                <h3 className="mb-3 text-sm font-bold text-slate-800">
+                <h3
+                  style={{
+                    margin: "0 0 10px",
+                    fontSize: "14px",
+                    fontWeight: 700,
+                    color: "var(--admin-navy)",
+                  }}
+                >
                   Informasi Penugasan
                 </h3>
 
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="admin-detail-grid">
                   <Info
-                    icon={<User size={16} />}
+                    icon={<User size={13} aria-hidden="true" />}
                     label="Nama Pelapor"
                     value={selected.reporterName}
                   />
-
                   <Info
-                    icon={<Mail size={16} />}
+                    icon={<Mail size={13} aria-hidden="true" />}
                     label="Email Pelapor"
                     value={selected.reporterEmail}
                   />
-
                   <Info
-                    icon={<Wrench size={16} />}
+                    icon={<Wrench size={13} aria-hidden="true" />}
                     label="Nama Teknisi"
                     value={selected.technicianName}
                   />
-
                   <Info
-                    icon={<Mail size={16} />}
+                    icon={<Mail size={13} aria-hidden="true" />}
                     label="Email Teknisi"
                     value={selected.technicianEmail || "-"}
                   />
-
                   <Info
-                    icon={<Building2 size={16} />}
+                    icon={<Building2 size={13} aria-hidden="true" />}
                     label="Fasilitas"
                     value={selected.facilityName || "Belum terhubung"}
                   />
-
                   <Info
-                    icon={<MapPin size={16} />}
+                    icon={<MapPin size={13} aria-hidden="true" />}
                     label="Lokasi"
                     value={
-                      selected.facilityLocation ||
-                      selected.location ||
-                      "-"
+                      selected.facilityLocation || selected.location || "-"
                     }
                   />
-
                   <Info
-                    icon={<FileText size={16} />}
+                    icon={<FileText size={13} aria-hidden="true" />}
                     label="Kategori"
                     value={selected.category || "-"}
                   />
-
                   <Info
-                    icon={<CalendarDays size={16} />}
+                    icon={<CalendarDays size={13} aria-hidden="true" />}
                     label="Tanggal Pengaduan"
                     value={formatDate(selected.createdAt)}
                   />
-
                   <Info
-                    icon={<Activity size={16} />}
+                    icon={<Activity size={13} aria-hidden="true" />}
                     label="Terakhir Diperbarui"
                     value={formatDate(selected.updatedAt)}
                   />
@@ -731,9 +774,22 @@ export default function TechnicianMonitor({
                 {selected.description || "-"}
               </Detail>
 
+              <div>
+                <p className="admin-detail-cell__label mb-2">
+                  Dokumentasi Sebelum dan Sesudah Perbaikan
+                </p>
+                <BeforeAfterComparison
+                  complaintTitle={selected.title}
+                  beforeMedia={selected.beforeMedia ?? []}
+                  afterMedia={selected.afterMedia ?? []}
+                  complaintCreatedAt={selected.createdAt}
+                  reporterName={selected.reporterName}
+                  technicianName={selected.technicianName}
+                />
+              </div>
+
               <Detail title="Tanggapan Administrator">
-                {selected.response ||
-                  "Belum ada tanggapan administrator."}
+                {selected.response || "Belum ada tanggapan administrator."}
               </Detail>
 
               <Detail title="Laporan Hasil Perbaikan">
@@ -742,95 +798,46 @@ export default function TechnicianMonitor({
               </Detail>
             </div>
 
-            {/* FOOTER MODAL */}
-            <div className="flex justify-end border-t border-slate-100 p-5">
+            <div className="admin-dialog__footer">
               <button
                 type="button"
                 onClick={() => setSelected(null)}
-                className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                className="admin-btn admin-btn--navy"
               >
                 Tutup Detail
               </button>
             </div>
           </div>
-        </div>
-      )}
-    </div>
+        ) : null}
+      </dialog>
+    </>
   );
 }
 
-/* KARTU STATISTIK */
-function Stat({
-  title,
-  value,
-  description,
-  icon,
-  color,
-}: {
-  title: string;
-  value: number;
-  description: string;
-  icon: React.ReactNode;
-  color: "blue" | "indigo" | "amber" | "green" | "red";
-}) {
-  const colors = {
-    blue: "bg-blue-50 text-blue-600",
-    indigo: "bg-indigo-50 text-indigo-600",
-    amber: "bg-amber-50 text-amber-600",
-    green: "bg-green-50 text-green-600",
-    red: "bg-red-50 text-red-600",
-  };
-
-  return (
-    <div className="stat transition hover:-translate-y-0.5 hover:shadow-md">
-      <div className="stat-top">
-        <span className="font-semibold">{title}</span>
-
-        <span
-          className={`grid h-10 w-10 place-items-center rounded-xl ${colors[color]}`}
-        >
-          {icon}
-        </span>
-      </div>
-
-      <strong className="tabular-nums">{value}</strong>
-
-      <small>{description}</small>
-    </div>
-  );
-}
-
-/* STATISTIK KECIL TEKNISI */
 function Mini({
   label,
   value,
-  color,
+  tone,
 }: {
   label: string;
   value: number;
-  color: "blue" | "amber" | "green" | "red";
+  tone: "menunggu" | "diproses" | "selesai" | "ditolak";
 }) {
-  const colors = {
-    blue: "text-blue-700 bg-blue-50",
-    amber: "text-amber-700 bg-amber-50",
-    green: "text-green-700 bg-green-50",
-    red: "text-red-700 bg-red-50",
-  };
-
   return (
-    <div className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-      <p className="text-xs text-slate-500">{label}</p>
-
-      <p
-        className={`mt-1 inline-flex rounded-md px-2 py-0.5 text-lg font-bold ${colors[color]}`}
-      >
-        {value}
-      </p>
+    <div
+      className="admin-detail-cell"
+      style={{ background: "var(--admin-surface)" }}
+    >
+      <span className="admin-detail-cell__label">{label}</span>
+      <div className="mt-1">
+        <span className={`admin-badge admin-badge--${tone} tabular-nums`}>
+          {value}
+        </span>
+      </div>
     </div>
   );
 }
 
-/* INFORMASI DETAIL */
 function Info({
   icon,
   label,
@@ -841,20 +848,16 @@ function Info({
   value: string;
 }) {
   return (
-    <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5">
-      <div className="flex items-center gap-2 text-xs text-slate-500">
+    <div className="admin-detail-cell">
+      <span className="admin-detail-cell__label inline-flex items-center gap-1.5">
         {icon}
-        <span>{label}</span>
-      </div>
-
-      <p className="mt-2 break-words text-sm font-semibold text-slate-800">
-        {value}
-      </p>
+        {label}
+      </span>
+      <span className="admin-detail-cell__value">{value}</span>
     </div>
   );
 }
 
-/* BAGIAN DESKRIPSI */
 function Detail({
   title,
   children,
@@ -864,13 +867,8 @@ function Detail({
 }) {
   return (
     <div>
-      <h3 className="mb-2 text-sm font-bold text-slate-800">
-        {title}
-      </h3>
-
-      <div className="whitespace-pre-wrap break-words rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm leading-6 text-slate-700">
-        {children}
-      </div>
+      <p className="admin-detail-cell__label mb-1.5">{title}</p>
+      <div className="admin-surface-note">{children}</div>
     </div>
   );
 }

@@ -1,11 +1,35 @@
 ﻿
 import { NextRequest, NextResponse } from "next/server";
-import { put } from "@vercel/blob";
 import { prisma } from "@/lib/prisma";
+import {
+  buildComplaintMediaUrl,
+  cleanupComplaintMedia,
+  computeMediaChecksum,
+  isRequestBodyTooLargeError,
+  MAX_COMPLAINT_UPLOAD_BODY_BYTES,
+  MAX_PHOTO_BYTES,
+  MAX_VIDEO_BYTES,
+  MediaValidationError,
+  partitionComplaintMedia,
+  sanitizeOriginalMediaName,
+  uploadComplaintMediaPair,
+  validateComplaintMediaExtension,
+  validateComplaintMediaFile,
+  type ComplaintMediaUploadInput,
+  type UploadedComplaintMedia,
+} from "@/lib/complaint-media";
+import {
+  COMPLAINT_MEDIA_BUCKET,
+  deleteComplaintMedia,
+  uploadComplaintMedia,
+} from "@/lib/supabase/storage";
 import { getSessionUser } from "@/lib/session";
+import {
+  buildComplaintListWhere,
+  validateComplaintCreateAuthorization,
+  validateTechnicianComplaintPatch,
+} from "@/lib/technician-policy";
 import type { Prisma } from "@prisma/client";
-import { mkdir, writeFile } from "fs/promises";
-import path from "path";
 import { randomUUID } from "crypto";
 
 export const runtime = "nodejs";
@@ -43,6 +67,15 @@ type UpdateData = {
   technicianReport?: string | null;
 };
 
+class TransactionPolicyError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+}
+
 function jsonError(message: string, status: number) {
   return NextResponse.json(
     { message },
@@ -53,16 +86,6 @@ function jsonError(message: string, status: number) {
       },
     }
   );
-}
-
-// Mengambil nama pengguna yang sedang login.
-async function getActorName(userId: string) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { name: true },
-  });
-
-  return user?.name || "Pengguna";
 }
 
 // Notifikasi tidak menggagalkan proses utama.
@@ -110,45 +133,58 @@ function getStatusLabel(status: string) {
   return labels[status] || status;
 }
 
-// Memeriksa tanda tangan file, bukan hanya MIME dari browser.
-function validateImageSignature(
-  bytes: Buffer,
-  mimeType: string
-): boolean {
-  if (mimeType === "image/jpeg") {
-    return (
-      bytes.length >= 3 &&
-      bytes[0] === 0xff &&
-      bytes[1] === 0xd8 &&
-      bytes[2] === 0xff
-    );
-  }
+const complaintInclude = {
+  reporter: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+    },
+  },
+  technician: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+    },
+  },
+  facility: true,
+  activities: { orderBy: { createdAt: "asc" as const } },
+  media: {
+    orderBy: { createdAt: "asc" as const },
+    include: {
+      uploadedBy: {
+        select: {
+          id: true,
+          name: true,
+          role: true,
+        },
+      },
+    },
+  },
+};
 
-  if (mimeType === "image/png") {
-    return (
-      bytes.length >= 8 &&
-      bytes.subarray(0, 8).equals(
-        Buffer.from([
-          0x89, 0x50, 0x4e, 0x47,
-          0x0d, 0x0a, 0x1a, 0x0a,
-        ])
-      )
-    );
-  }
-
-  if (mimeType === "image/webp") {
-    return (
-      bytes.length >= 12 &&
-      bytes.toString("ascii", 0, 4) === "RIFF" &&
-      bytes.toString("ascii", 8, 12) === "WEBP"
-    );
-  }
-
-  return false;
+function formatComplaintResponse<
+  T extends {
+    id: string;
+    photoUrl: string | null;
+    videoUrl: string | null;
+    createdAt: Date | string;
+    reporter?: { id?: string; name?: string | null; role?: string | null } | null;
+    media?: Parameters<typeof partitionComplaintMedia>[0]["media"];
+  },
+>(complaint: T) {
+  const { beforeMedia, afterMedia } = partitionComplaintMedia(complaint);
+  return {
+    ...complaint,
+    beforeMedia,
+    afterMedia,
+  };
 }
 
 // GET: Mengambil daftar pengaduan sesuai hak akses.
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const user = await getSessionUser();
 
@@ -159,40 +195,33 @@ export async function GET() {
       );
     }
 
-    const where: Prisma.ComplaintWhereInput = {};
+    const where: Prisma.ComplaintWhereInput = buildComplaintListWhere(user);
 
-    if (user.role === "TEKNISI") {
-      where.technicianId = user.id;
-    } else if (user.role !== "ADMIN") {
-      where.reporterId = user.id;
-    }
+    const rawLimit = req.nextUrl.searchParams.get("limit");
+    const rawOffset = req.nextUrl.searchParams.get("offset");
+    const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : NaN;
+    const parsedOffset = rawOffset ? Number.parseInt(rawOffset, 10) : NaN;
+
+    const take =
+      Number.isFinite(parsedLimit) && parsedLimit > 0
+        ? Math.min(parsedLimit, 500)
+        : undefined;
+    const skip =
+      Number.isFinite(parsedOffset) && parsedOffset >= 0
+        ? parsedOffset
+        : undefined;
 
     const data = await prisma.complaint.findMany({
       where,
-      include: {
-        reporter: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        technician: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        facility: true,
-        activities: { orderBy: { createdAt: "asc" } },
-      },
+      include: complaintInclude,
       orderBy: {
         createdAt: "desc",
       },
+      ...(take !== undefined ? { take } : {}),
+      ...(skip !== undefined ? { skip } : {}),
     });
 
-    return NextResponse.json(data, {
+    return NextResponse.json(data.map(formatComplaintResponse), {
       headers: {
         "Cache-Control": "no-store, max-age=0",
       },
@@ -207,7 +236,7 @@ export async function GET() {
   }
 }
 
-// POST: Mahasiswa membuat pengaduan.
+// POST: Mahasiswa atau Dosen membuat pengaduan.
 export async function POST(req: NextRequest) {
   try {
     const user = await getSessionUser();
@@ -219,14 +248,46 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (user.role !== "MAHASISWA") {
-      return jsonError(
-        "Hanya mahasiswa yang dapat membuat pengaduan.",
-        403
-      );
+    const preAuth = validateComplaintCreateAuthorization(user);
+    if (!preAuth.ok) {
+      return jsonError(preAuth.message, preAuth.status);
     }
 
-    const form = await req.formData();
+    const contentLength = req.headers.get("content-length");
+
+    if (contentLength !== null) {
+      const length = Number(contentLength);
+
+      if (!Number.isFinite(length) || length < 0) {
+        return jsonError("Content-Length tidak valid.", 400);
+      }
+
+      // Petunjuk awal saja; batas body platform (mis. Vercel ~4.5 MB)
+      // bisa lebih kecil dan perlu jalur direct upload untuk video besar.
+      if (length > MAX_COMPLAINT_UPLOAD_BODY_BYTES) {
+        return jsonError("Ukuran unggahan melebihi batas.", 413);
+      }
+    }
+
+    let form: FormData;
+
+    try {
+      form = await req.formData();
+    } catch (error) {
+      if (isRequestBodyTooLargeError(error)) {
+        return jsonError("Ukuran unggahan melebihi batas.", 413);
+      }
+
+      return jsonError("Format form pengaduan tidak valid.", 400);
+    }
+
+    const createAuth = validateComplaintCreateAuthorization(user, {
+      reporterId: form.get("reporterId"),
+      role: form.get("role"),
+    });
+    if (!createAuth.ok) {
+      return jsonError(createAuth.message, createAuth.status);
+    }
 
     const getText = (key: string) => {
       const value = form.get(key);
@@ -265,136 +326,248 @@ export async function POST(req: NextRequest) {
         priority as (typeof allowedPriorities)[number]
       )
     ) {
-      return jsonError(
-        "Prioritas tidak valid.",
-        400
-      );
+      return jsonError("Prioritas tidak valid.", 400);
     }
 
-    let photoUrl: string | null = null;
-    let videoUrl: string | null = null;
+    type StagedMediaMetadata = {
+      storagePath: string;
+      mediaType: "PHOTO" | "VIDEO";
+      mimeType: string;
+      originalName: string;
+      sizeBytes: number;
+      checksum: string;
+    };
+
+    let photoUpload: ComplaintMediaUploadInput | null = null;
+    let videoUpload: ComplaintMediaUploadInput | null = null;
+    let photoMeta: StagedMediaMetadata | null = null;
+    let videoMeta: StagedMediaMetadata | null = null;
 
     if (photo !== null) {
       if (!(photo instanceof File)) {
-        return jsonError(
-          "Format data foto tidak valid.",
-          400
-        );
+        return jsonError("Format data foto tidak valid.", 400);
       }
 
       if (photo.size > 0) {
-        const allowedTypes = [
-          "image/jpeg",
-          "image/png",
-          "image/webp",
-        ];
-
-        if (!allowedTypes.includes(photo.type)) {
-          return jsonError(
-            "Foto harus berformat JPG, PNG, atau WEBP.",
-            400
-          );
-        }
-
-        if (photo.size > 4 * 1024 * 1024) {
+        if (photo.size > MAX_PHOTO_BYTES) {
           return jsonError(
             "Ukuran foto maksimal 4 MB.",
-            400
+            413
           );
         }
 
-        const bytes = Buffer.from(
-          await photo.arrayBuffer()
-        );
+        const bytes = Buffer.from(await photo.arrayBuffer());
 
-        if (!validateImageSignature(bytes, photo.type)) {
-          return jsonError(
-            "Isi file tidak sesuai dengan format gambar yang dipilih.",
-            400
+        try {
+          validateComplaintMediaExtension("image", photo.name, photo.type);
+          const validated = validateComplaintMediaFile(
+            "image",
+            bytes,
+            photo.type
           );
+
+          const storagePath = `pengaduan/${randomUUID()}.${validated.extension}`;
+          photoUpload = {
+            path: storagePath,
+            bytes,
+            contentType: validated.mimeType,
+          };
+          photoMeta = {
+            storagePath,
+            mediaType: "PHOTO",
+            mimeType: validated.mimeType,
+            originalName: sanitizeOriginalMediaName(
+              photo.name,
+              `foto.${validated.extension}`
+            ),
+            sizeBytes: validated.size,
+            checksum: computeMediaChecksum(bytes),
+          };
+        } catch (error) {
+          if (error instanceof MediaValidationError) {
+            return jsonError(error.message, error.status);
+          }
+
+          throw error;
         }
-
-        const extension =
-          photo.type === "image/png"
-            ? ".png"
-            : photo.type === "image/webp"
-              ? ".webp"
-              : ".jpg";
-
-        const fileName = `${randomUUID()}${extension}`;
-        const blob = await put(`pengaduan/${fileName}`, bytes, {
-          access: "private",
-          contentType: photo.type,
-        });
-        photoUrl = `/api/pengaduan/foto?pathname=${encodeURIComponent(blob.pathname)}`;
       }
     }
 
-    if (video instanceof File && video.size > 0) {
-  const allowedVideoTypes = [
-    "video/mp4",
-    "video/quicktime",
-    "video/webm",
-  ];
+    if (video !== null) {
+      if (!(video instanceof File)) {
+        return jsonError("Format data video tidak valid.", 400);
+      }
 
-  if (!allowedVideoTypes.includes(video.type)) {
-    return jsonError("Video harus berformat MP4, MOV, atau WEBM.", 400);
-  }
+      if (video.size > 0) {
+        if (video.size > MAX_VIDEO_BYTES) {
+          return jsonError(
+            "Ukuran video maksimal 20 MB.",
+            413
+          );
+        }
 
-  if (video.size > 20 * 1024 * 1024) {
-    return jsonError("Ukuran video maksimal 20 MB.", 400);
-  }
+        const bytes = Buffer.from(await video.arrayBuffer());
 
-  const extension =
-    video.type === "video/quicktime"
-      ? ".mov"
-      : video.type === "video/webm"
-        ? ".webm"
-        : ".mp4";
+        try {
+          validateComplaintMediaExtension("video", video.name, video.type);
+          const validated = validateComplaintMediaFile(
+            "video",
+            bytes,
+            video.type
+          );
 
-  const fileName = `${randomUUID()}${extension}`;
-  const bytes = Buffer.from(await video.arrayBuffer());
+          const storagePath = `pengaduan/${randomUUID()}.${validated.extension}`;
+          videoUpload = {
+            path: storagePath,
+            bytes,
+            contentType: validated.mimeType,
+          };
+          videoMeta = {
+            storagePath,
+            mediaType: "VIDEO",
+            mimeType: validated.mimeType,
+            originalName: sanitizeOriginalMediaName(
+              video.name,
+              `video.${validated.extension}`
+            ),
+            sizeBytes: validated.size,
+            checksum: computeMediaChecksum(bytes),
+          };
+        } catch (error) {
+          if (error instanceof MediaValidationError) {
+            return jsonError(error.message, error.status);
+          }
 
-  const blob = await put(`pengaduan/${fileName}`, bytes, {
-    access: "private",
-    contentType: video.type,
-  });
+          throw error;
+        }
+      }
+    }
 
-  videoUrl = `/api/pengaduan/video?pathname=${encodeURIComponent(blob.pathname)}`;
-}
+    let uploaded: UploadedComplaintMedia;
 
-    const complaint = await prisma.complaint.create({
-   data: {
-    title,
-    category,
-    description,
-    location,
-    priority,
-    photoUrl,
-    videoUrl,
-    status: "MENUNGGU",
-    reporterId: user.id,
-  },
-});;
+    try {
+      uploaded = await uploadComplaintMediaPair(
+        photoUpload,
+        videoUpload,
+        {
+          upload: (input) =>
+            uploadComplaintMedia(
+              input.path,
+              input.bytes,
+              input.contentType
+            ),
+          remove: deleteComplaintMedia,
+          logCleanupError: () => {
+            console.error(
+              "CLEANUP MEDIA PENGADUAN: gagal menghapus objek media."
+            );
+          },
+        }
+      );
+    } catch (error) {
+      if (error instanceof MediaValidationError) {
+        return jsonError(error.message, error.status);
+      }
 
-    const actorName = await getActorName(user.id);
+      console.error(
+        "POST PENGADUAN UPLOAD: gagal mengunggah media."
+      );
 
-    await createActivity({
-      complaintId: complaint.id,
-      title: "Pengaduan dibuat",
-      description: `${actorName} mengirim pengaduan "${complaint.title}". Pengaduan menunggu pemeriksaan admin.`,
-      type: "CREATED",
-      actorName,
-      actorRole: user.role,
-    });
+      return jsonError("Gagal mengunggah media.", 500);
+    }
 
-    await createNotification(
-      user.id,
-      complaint.id,
-      "Pengaduan berhasil dikirim",
-      `Pengaduan "${complaint.title}" telah diterima dan sedang menunggu pemeriksaan admin.`,
-      "INFO"
+    const photoUrl = uploaded.photoPath
+      ? buildComplaintMediaUrl(uploaded.photoPath, "PHOTO")
+      : null;
+
+    const videoUrl = uploaded.videoPath
+      ? buildComplaintMediaUrl(uploaded.videoPath, "VIDEO")
+      : null;
+
+    const mediaToCreate = [photoMeta, videoMeta].filter(
+      (item): item is StagedMediaMetadata => item !== null
     );
+
+    let complaint: Awaited<
+      ReturnType<typeof prisma.complaint.create>
+    > | null = null;
+
+    try {
+      complaint = await prisma.$transaction(async (tx) => {
+        const created = await tx.complaint.create({
+          data: {
+            title,
+            category,
+            description,
+            location,
+            priority,
+            photoUrl,
+            videoUrl,
+            status: "MENUNGGU",
+            reporterId: createAuth.reporterId,
+          },
+        });
+
+        if (mediaToCreate.length > 0) {
+          await tx.complaintMedia.createMany({
+            data: mediaToCreate.map((item) => ({
+              complaintId: created.id,
+              uploadedById: createAuth.reporterId,
+              bucket: COMPLAINT_MEDIA_BUCKET,
+              storagePath: item.storagePath,
+              mediaType: item.mediaType,
+              stage: "BEFORE",
+              mimeType: item.mimeType,
+              originalName: item.originalName,
+              sizeBytes: item.sizeBytes,
+              checksum: item.checksum,
+            })),
+          });
+        }
+
+        return created;
+      });
+    } catch (error) {
+      await cleanupComplaintMedia(
+        [uploaded.photoPath, uploaded.videoPath],
+        deleteComplaintMedia,
+        () => {
+          console.error(
+            "CLEANUP MEDIA PENGADUAN: gagal menghapus objek media."
+          );
+        }
+      );
+
+      console.error(
+        "POST PENGADUAN DB: gagal menyimpan pengaduan."
+      );
+
+      return jsonError("Gagal menyimpan pengaduan.", 500);
+    }
+
+    if (!complaint) {
+      return jsonError("Gagal menyimpan pengaduan.", 500);
+    }
+
+    const actorName = user.name || "Pengguna";
+
+    await Promise.all([
+      createActivity({
+        complaintId: complaint.id,
+        title: "Pengaduan dibuat",
+        description: `${actorName} mengirim pengaduan "${complaint.title}". Pengaduan menunggu pemeriksaan admin.`,
+        type: "CREATED",
+        actorName,
+        actorRole: createAuth.reporterRole,
+      }),
+      createNotification(
+        createAuth.reporterId,
+        complaint.id,
+        "Pengaduan berhasil dikirim",
+        `Pengaduan "${complaint.title}" telah diterima dan sedang menunggu pemeriksaan admin.`,
+        "INFO"
+      ),
+    ]);
 
     return NextResponse.json(
       {
@@ -588,73 +761,33 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (user.role === "TEKNISI") {
-      if (existing.technicianId !== user.id) {
-        return jsonError(
-          "Anda tidak ditugaskan pada pengaduan ini.",
-          403
-        );
+      const afterPhotoCount = await prisma.complaintMedia.count({
+        where: {
+          complaintId,
+          stage: "AFTER",
+          mediaType: "PHOTO",
+        },
+      });
+
+      const technicianPatch = validateTechnicianComplaintPatch(
+        user,
+        {
+          ...existing,
+          afterPhotoCount,
+        },
+        body
+      );
+
+      if (!technicianPatch.ok) {
+        return jsonError(technicianPatch.message, technicianPatch.status);
       }
 
-      if (
-        body.technicianId !== undefined ||
-        body.response !== undefined
-      ) {
-        return jsonError(
-          "Teknisi hanya dapat mengubah progres dan laporan pekerjaan.",
-          403
-        );
+      if (technicianPatch.data.status !== undefined) {
+        updateData.status = technicianPatch.data.status;
       }
 
-      if (body.status !== undefined) {
-        if (
-          typeof body.status !== "string" ||
-          !["DIPROSES", "SELESAI"].includes(body.status)
-        ) {
-          return jsonError(
-            "Teknisi hanya dapat memilih Diproses atau Selesai.",
-            400
-          );
-        }
-
-        updateData.status = body.status as Status;
-      }
-
-      if (body.technicianReport !== undefined) {
-        if (typeof body.technicianReport !== "string") {
-          return jsonError(
-            "Format laporan teknisi tidak valid.",
-            400
-          );
-        }
-
-        const report = body.technicianReport.trim();
-
-        if (!report) {
-          return jsonError(
-            "Laporan hasil pekerjaan wajib diisi.",
-            400
-          );
-        }
-
-        if (report.length > 5000) {
-          return jsonError(
-            "Laporan maksimal 5000 karakter.",
-            400
-          );
-        }
-
-        updateData.technicianReport = report;
-      }
-
-      if (
-        updateData.status === "SELESAI" &&
-        !updateData.technicianReport &&
-        !existing.technicianReport
-      ) {
-        return jsonError(
-          "Isi laporan hasil pekerjaan sebelum menyelesaikan tugas.",
-          400
-        );
+      if (technicianPatch.data.technicianReport !== undefined) {
+        updateData.technicianReport = technicianPatch.data.technicianReport;
       }
     }
 
@@ -665,32 +798,69 @@ export async function PATCH(req: NextRequest) {
       );
     }
 
-    const complaint = await prisma.complaint.update({
-      where: {
-        id: complaintId,
-      },
-      data: updateData,
-      include: {
-        reporter: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        technician: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        facility: true,
-        activities: { orderBy: { createdAt: "asc" } },
-      },
-    });
+    let complaint;
 
-    const actorName = await getActorName(user.id);
+    try {
+      complaint = await prisma.$transaction(async (tx) => {
+        if (user.role === "TEKNISI") {
+          const fresh = await tx.complaint.findUnique({
+            where: { id: complaintId },
+            select: {
+              id: true,
+              status: true,
+              technicianId: true,
+              technicianReport: true,
+            },
+          });
+
+          const freshAfterPhotoCount = await tx.complaintMedia.count({
+            where: {
+              complaintId,
+              stage: "AFTER",
+              mediaType: "PHOTO",
+            },
+          });
+
+          const recheck = validateTechnicianComplaintPatch(
+            user,
+            fresh
+              ? {
+                  ...fresh,
+                  afterPhotoCount: freshAfterPhotoCount,
+                }
+              : null,
+            body
+          );
+
+          if (!recheck.ok) {
+            throw new TransactionPolicyError(recheck.message, recheck.status);
+          }
+        }
+
+        return tx.complaint.update({
+          where: {
+            id: complaintId,
+          },
+          data: updateData,
+          include: complaintInclude,
+        });
+      });
+    } catch (txError) {
+      if (txError instanceof TransactionPolicyError) {
+        return jsonError(txError.message, txError.status);
+      }
+      throw txError;
+    }
+
+    const actorName = user.name || "Pengguna";
+    const activitiesToCreate: ActivityInput[] = [];
+    const notificationsToCreate: Array<{
+      userId: string;
+      complaintId: string;
+      title: string;
+      message: string;
+      type: string;
+    }> = [];
 
     // Aktivitas perubahan status.
     if (existing.status !== complaint.status) {
@@ -719,7 +889,7 @@ export async function PATCH(req: NextRequest) {
           `${actorName} telah menyelesaikan perbaikan pengaduan "${complaint.title}".`;
       }
 
-      await createActivity({
+      activitiesToCreate.push({
         complaintId: complaint.id,
         title: activityTitle,
         description: activityDescription,
@@ -728,13 +898,13 @@ export async function PATCH(req: NextRequest) {
         actorRole: user.role,
       });
 
-      await createNotification(
-        complaint.reporterId,
-        complaint.id,
-        "Status pengaduan diperbarui",
-        `Status pengaduan "${complaint.title}" sekarang: ${getStatusLabel(complaint.status)}.`,
-        "STATUS"
-      );
+      notificationsToCreate.push({
+        userId: complaint.reporterId,
+        complaintId: complaint.id,
+        title: "Status pengaduan diperbarui",
+        message: `Status pengaduan "${complaint.title}" sekarang: ${getStatusLabel(complaint.status)}.`,
+        type: "STATUS",
+      });
     }
 
     // Aktivitas penugasan teknisi.
@@ -743,7 +913,7 @@ export async function PATCH(req: NextRequest) {
         ? `Teknisi ${complaint.technician.name} telah ditugaskan untuk menangani pengaduan "${complaint.title}".`
         : `Penugasan teknisi untuk pengaduan "${complaint.title}" telah dibatalkan.`;
 
-      await createActivity({
+      activitiesToCreate.push({
         complaintId: complaint.id,
         title: complaint.technician
           ? "Teknisi ditugaskan"
@@ -754,13 +924,23 @@ export async function PATCH(req: NextRequest) {
         actorRole: user.role,
       });
 
-      await createNotification(
-        complaint.reporterId,
-        complaint.id,
-        "Informasi penugasan teknisi",
+      notificationsToCreate.push({
+        userId: complaint.reporterId,
+        complaintId: complaint.id,
+        title: "Informasi penugasan teknisi",
         message,
-        "ASSIGNMENT"
-      );
+        type: "ASSIGNMENT",
+      });
+
+      if (complaint.technician) {
+        notificationsToCreate.push({
+          userId: complaint.technician.id,
+          complaintId: complaint.id,
+          title: "Penugasan perbaikan baru",
+          message: `Anda ditugaskan untuk menangani pengaduan "${complaint.title}" di ${complaint.location}.`,
+          type: "ASSIGNMENT",
+        });
+      }
     }
 
     // Aktivitas tanggapan admin.
@@ -772,7 +952,7 @@ export async function PATCH(req: NextRequest) {
         ? `Admin memberikan tanggapan untuk "${complaint.title}": ${complaint.response}`
         : `Tanggapan admin untuk "${complaint.title}" telah dihapus.`;
 
-      await createActivity({
+      activitiesToCreate.push({
         complaintId: complaint.id,
         title: complaint.response
           ? "Admin memberikan tanggapan"
@@ -783,20 +963,20 @@ export async function PATCH(req: NextRequest) {
         actorRole: user.role,
       });
 
-      await createNotification(
-        complaint.reporterId,
-        complaint.id,
-        "Tanggapan admin diperbarui",
-        responseMessage,
-        "RESPONSE"
-      );
+      notificationsToCreate.push({
+        userId: complaint.reporterId,
+        complaintId: complaint.id,
+        title: "Tanggapan admin diperbarui",
+        message: responseMessage,
+        type: "RESPONSE",
+      });
     }
 
     // Aktivitas laporan teknisi.
     if (
       existing.technicianReport !== complaint.technicianReport
     ) {
-      await createActivity({
+      activitiesToCreate.push({
         complaintId: complaint.id,
         title: "Laporan pengerjaan diperbarui",
         description:
@@ -806,19 +986,70 @@ export async function PATCH(req: NextRequest) {
         actorRole: user.role,
       });
 
-      await createNotification(
-        complaint.reporterId,
-        complaint.id,
-        "Laporan pengerjaan diperbarui",
-        `Teknisi memperbarui laporan pengerjaan untuk "${complaint.title}".`,
-        "REPORT"
-      );
+      notificationsToCreate.push({
+        userId: complaint.reporterId,
+        complaintId: complaint.id,
+        title: "Laporan pengerjaan diperbarui",
+        message: `Teknisi memperbarui laporan pengerjaan untuk "${complaint.title}".`,
+        type: "REPORT",
+      });
+    }
+
+    const shouldNotifyAdmins =
+      existing.status !== complaint.status &&
+      user.role === "TEKNISI" &&
+      complaint.status === "SELESAI";
+
+    const [admins] = await Promise.all([
+      shouldNotifyAdmins
+        ? prisma.user
+            .findMany({
+              where: { role: "ADMIN" },
+              select: { id: true },
+            })
+            .catch((adminNotifError) => {
+              console.error(
+                "GAGAL MENGAMBIL ADMIN UNTUK NOTIFIKASI:",
+                adminNotifError
+              );
+              return [] as Array<{ id: string }>;
+            })
+        : Promise.resolve([] as Array<{ id: string }>),
+      activitiesToCreate.length > 0
+        ? prisma.complaintActivity
+            .createMany({ data: activitiesToCreate })
+            .catch((activityError) => {
+              console.error("GAGAL MENYIMPAN AKTIVITAS:", activityError);
+            })
+        : Promise.resolve(),
+    ]);
+
+    for (const admin of admins) {
+      if (admin.id !== complaint.reporterId) {
+        notificationsToCreate.push({
+          userId: admin.id,
+          complaintId: complaint.id,
+          title: "Pekerjaan perbaikan selesai",
+          message: `Teknisi ${actorName} telah menyelesaikan perbaikan "${complaint.title}" beserta dokumentasi hasil perbaikan.`,
+          type: "STATUS",
+        });
+      }
+    }
+
+    if (notificationsToCreate.length > 0) {
+      try {
+        await prisma.notification.createMany({
+          data: notificationsToCreate,
+        });
+      } catch (notifError) {
+        console.error("GAGAL MEMBUAT NOTIFIKASI:", notifError);
+      }
     }
 
     return NextResponse.json(
       {
         message: "Pengaduan berhasil diperbarui.",
-        data: complaint,
+        data: formatComplaintResponse(complaint),
       },
       {
         status: 200,

@@ -1,10 +1,19 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { compare } from "bcryptjs";
-import { createToken } from "@/lib/auth";
+import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+function response(message: string, status: number) {
+  return NextResponse.json(
+    { message },
+    {
+      status,
+      headers: { "Cache-Control": "no-store, max-age=0" },
+    }
+  );
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,21 +22,11 @@ export async function POST(req: NextRequest) {
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json(
-        { message: "Format permintaan tidak valid." },
-        { status: 400 }
-      );
+      return response("Format permintaan tidak valid.", 400);
     }
 
-    if (
-      !body ||
-      typeof body !== "object" ||
-      Array.isArray(body)
-    ) {
-      return NextResponse.json(
-        { message: "Data login tidak valid." },
-        { status: 400 }
-      );
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return response("Data login tidak valid.", 400);
     }
 
     const data = body as Record<string, unknown>;
@@ -43,69 +42,65 @@ export async function POST(req: NextRequest) {
         : "";
 
     if (!email || !password) {
-      return NextResponse.json(
-        { message: "Email dan password wajib diisi." },
-        { status: 400 }
-      );
+      return response("Email dan password wajib diisi.", 400);
     }
 
     if (
       email.length > 254 ||
-      password.length > 128
+      password.length > 128 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     ) {
-      return NextResponse.json(
-        { message: "Email atau password tidak valid." },
-        { status: 400 }
-      );
+      return response("Email atau password tidak valid.", 400);
     }
 
-    const emailPattern =
-      /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const supabase = await createClient();
 
-    if (!emailPattern.test(email)) {
-      return NextResponse.json(
-        { message: "Format email tidak valid." },
-        { status: 400 }
+    const { data: authData, error } =
+      await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+    if (error || !authData.user) {
+      if (error?.code === "email_not_confirmed") {
+        return response(
+          "Verifikasi email terlebih dahulu sebelum masuk.",
+          403
+        );
+      }
+
+      return response("Email atau password salah.", 401);
+    }
+
+    if (!authData.user.email_confirmed_at) {
+      await supabase.auth.signOut();
+      return response(
+        "Verifikasi email terlebih dahulu sebelum masuk.",
+        403
       );
     }
 
     const user = await prisma.user.findUnique({
-      where: { email },
+      where: {
+        supabaseAuthId: authData.user.id,
+      },
       select: {
         id: true,
         name: true,
         email: true,
-        password: true,
         role: true,
       },
     });
 
     if (!user) {
-      return NextResponse.json(
-        { message: "Email atau password salah." },
-        { status: 401 }
+      await supabase.auth.signOut();
+      return response(
+        "Profil akun tidak ditemukan. Hubungi administrator.",
+        403
       );
     }
 
-    const passwordValid = await compare(
-      password,
-      user.password
-    );
-
-    if (!passwordValid) {
-      return NextResponse.json(
-        { message: "Email atau password salah." },
-        { status: 401 }
-      );
-    }
-
-    const token = await createToken({
-      id: user.id,
-      role: user.role,
-      name: user.name,
-    });
-
-    const response = NextResponse.json(
+    return NextResponse.json(
       {
         success: true,
         message: "Login berhasil.",
@@ -116,37 +111,19 @@ export async function POST(req: NextRequest) {
           role: user.role,
         },
       },
-      { status: 200 }
+      {
+        status: 200,
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+        },
+      }
     );
-
-    response.cookies.set("siperfa-token", token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path: "/",
-      maxAge: 60 * 60 * 8,
-    });
-
-    response.headers.set(
-      "Cache-Control",
-      "no-store, max-age=0"
-    );
-
-    return response;
   } catch (error) {
     console.error("LOGIN ERROR:", error);
 
-    return NextResponse.json(
-      {
-        message:
-          "Terjadi kesalahan saat memproses login.",
-      },
-      {
-        status: 500,
-        headers: {
-          "Cache-Control": "no-store",
-        },
-      }
+    return response(
+      "Terjadi kesalahan saat memproses login.",
+      500
     );
   }
 }

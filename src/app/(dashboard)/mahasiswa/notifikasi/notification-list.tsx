@@ -1,18 +1,18 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import PaginationControls from "@/components/pagination-controls";
 import {
   Bell,
-  CheckCheck,
   Check,
-  Clock,
+  CheckCheck,
   ClipboardList,
+  Clock,
   MessageSquare,
+  RefreshCw,
   UserCheck,
   Wrench,
-  RefreshCw,
 } from "lucide-react";
 
 type NotificationItem = {
@@ -33,111 +33,155 @@ type Props = {
   initialNotifications: NotificationItem[];
 };
 
-export default function NotificationList({
-  initialNotifications,
-}: Props) {
-  const [notifications, setNotifications] =
-    useState(initialNotifications);
+export default function NotificationList({ initialNotifications }: Props) {
+  const [notifications, setNotifications] = useState(initialNotifications);
 
   const [filter, setFilter] = useState("SEMUA");
+  const [page, setPage] = useState(1);
+  const pageSize = 20;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [lastUpdated, setLastUpdated] = useState(new Date());
+  const [refreshError, setRefreshError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const lastFetchedAtRef = useRef<number>(Date.now());
 
-  // Memperbarui notifikasi otomatis setiap 10 detik.
+  function detailHref(item: NotificationItem) {
+    if (!item.complaint?.id) return "/mahasiswa/pengaduan-saya";
+
+    const params = new URLSearchParams({
+      pengaduan: item.complaint.id,
+      notifikasi: item.id,
+    });
+
+    return `/mahasiswa/pengaduan-saya?${params.toString()}`;
+  }
+
+  useEffect(() => {
+    setLastUpdated(new Date());
+  }, []);
+
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
     async function refreshNotifications() {
       try {
         const response = await fetch("/api/notifikasi", {
           method: "GET",
           cache: "no-store",
+          signal: controller.signal,
         });
 
-        if (!response.ok) return;
+        if (!response.ok) {
+          throw new Error("Respons server tidak berhasil.");
+        }
 
         const data = await response.json();
 
-        if (
-          active &&
-          Array.isArray(data.notifications)
-        ) {
+        if (active && Array.isArray(data.notifications)) {
           setNotifications(data.notifications);
-          setLastUpdated(new Date());
+          const now = new Date();
+          setLastUpdated(now);
+          lastFetchedAtRef.current = now.getTime();
+          setRefreshError("");
         }
-      } catch (error) {
-        console.error(
-          "Gagal memperbarui notifikasi:",
-          error
-        );
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
+        console.error("Gagal memperbarui notifikasi:", err);
+        if (active) {
+          setRefreshError(
+            "Notifikasi belum dapat diperbarui. Data terakhir yang dimuat tetap ditampilkan."
+          );
+        }
       }
     }
 
-    const interval = setInterval(
-      refreshNotifications,
-      10000
-    );
+    if (refreshKey > 0) {
+      void refreshNotifications();
+    }
+
+    const interval = setInterval(() => {
+      if (!document.hidden) {
+        void refreshNotifications();
+      }
+    }, 30000);
+
+    const onVisibilityChange = () => {
+      if (
+        !document.hidden &&
+        Date.now() - lastFetchedAtRef.current >= 30000
+      ) {
+        void refreshNotifications();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       active = false;
+      controller.abort();
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, []);
+  }, [refreshKey]);
 
-  const unreadCount = notifications.filter(
-    (item) => !item.isRead
-  ).length;
+  const unreadCount = useMemo(
+    () => notifications.filter((item) => !item.isRead).length,
+    [notifications]
+  );
 
-  const filteredNotifications = notifications.filter(
-    (item) => {
-      if (filter === "BELUM_DIBACA") {
-        return !item.isRead;
-      }
+  const filteredNotifications = useMemo(
+    () =>
+      notifications.filter((item) => {
+        if (filter === "BELUM_DIBACA") return !item.isRead;
+        if (filter === "SUDAH_DIBACA") return item.isRead;
+        return true;
+      }),
+    [notifications, filter]
+  );
 
-      if (filter === "SUDAH_DIBACA") {
-        return item.isRead;
-      }
-
-      return true;
-    }
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredNotifications.length / pageSize)
+  );
+  const currentPage = Math.min(page, totalPages);
+  const paginatedNotifications = useMemo(
+    () =>
+      filteredNotifications.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+      ),
+    [filteredNotifications, currentPage, pageSize]
   );
 
   function getIcon(type: string) {
     switch (type) {
       case "STATUS":
-        return <RefreshCw size={20} />;
-
+        return <RefreshCw size={17} aria-hidden="true" />;
       case "ASSIGNMENT":
-        return <UserCheck size={20} />;
-
+        return <UserCheck size={17} aria-hidden="true" />;
       case "RESPONSE":
-        return <MessageSquare size={20} />;
-
+        return <MessageSquare size={17} aria-hidden="true" />;
       case "REPORT":
-        return <Wrench size={20} />;
-
+        return <Wrench size={17} aria-hidden="true" />;
       default:
-        return <ClipboardList size={20} />;
+        return <ClipboardList size={17} aria-hidden="true" />;
     }
   }
 
-  function getColor(type: string) {
+  function getIconToneClass(type: string) {
     switch (type) {
       case "STATUS":
-        return "bg-blue-100 text-blue-600";
-
-      case "ASSIGNMENT":
-        return "bg-purple-100 text-purple-600";
-
+        return "student-notif-card__icon--blue";
       case "RESPONSE":
-        return "bg-emerald-100 text-emerald-600";
-
+        return "student-notif-card__icon--teal";
       case "REPORT":
-        return "bg-orange-100 text-orange-600";
-
+        return "student-notif-card__icon--maroon";
       default:
-        return "bg-sky-100 text-sky-600";
+        return "";
     }
   }
 
@@ -151,10 +195,7 @@ export default function NotificationList({
   async function markAsRead(id: string) {
     setError("");
 
-    const selected = notifications.find(
-      (item) => item.id === id
-    );
-
+    const selected = notifications.find((item) => item.id === id);
     if (!selected || selected.isRead) return;
 
     try {
@@ -171,25 +212,16 @@ export default function NotificationList({
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message ||
-            "Gagal memperbarui notifikasi."
-        );
+        throw new Error(result.message || "Gagal memperbarui notifikasi.");
       }
 
       setNotifications((previous) =>
         previous.map((item) =>
-          item.id === id
-            ? { ...item, isRead: true }
-            : item
+          item.id === id ? { ...item, isRead: true } : item
         )
       );
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Terjadi kesalahan."
-      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     }
   }
 
@@ -213,10 +245,7 @@ export default function NotificationList({
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message ||
-            "Gagal memperbarui notifikasi."
-        );
+        throw new Error(result.message || "Gagal memperbarui notifikasi.");
       }
 
       setNotifications((previous) =>
@@ -225,12 +254,8 @@ export default function NotificationList({
           isRead: true,
         }))
       );
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Terjadi kesalahan."
-      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     } finally {
       setLoading(false);
     }
@@ -238,238 +263,222 @@ export default function NotificationList({
 
   return (
     <div className="space-y-5">
-
-      {/* Statistik Notifikasi */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-
-        <div className="rounded-2xl border bg-white p-5 shadow-sm">
-          <Bell className="mb-2 text-blue-600" />
-
-          <p className="text-sm text-slate-500">
-            Total Notifikasi
-          </p>
-
-          <h2 className="text-2xl font-bold text-slate-800">
-            {notifications.length}
-          </h2>
+      <div className="student-kpi-grid student-kpi-grid--3">
+        <div className="student-kpi-card">
+          <div className="student-kpi-card__top">
+            <span className="student-kpi-card__label">Total notifikasi</span>
+            <span className="student-kpi-card__icon student-kpi-card__icon--blue" aria-hidden="true">
+              <Bell size={16} />
+            </span>
+          </div>
+          <p className="student-kpi-card__value">{notifications.length}</p>
         </div>
 
-        <div className="rounded-2xl border bg-white p-5 shadow-sm">
-          <Clock className="mb-2 text-orange-600" />
-
-          <p className="text-sm text-slate-500">
-            Belum Dibaca
-          </p>
-
-          <h2 className="text-2xl font-bold text-slate-800">
-            {unreadCount}
-          </h2>
+        <div className="student-kpi-card">
+          <div className="student-kpi-card__top">
+            <span className="student-kpi-card__label">Belum dibaca</span>
+            <span className="student-kpi-card__icon student-kpi-card__icon--amber" aria-hidden="true">
+              <Clock size={16} />
+            </span>
+          </div>
+          <p className="student-kpi-card__value">{unreadCount}</p>
         </div>
 
-        <div className="rounded-2xl border bg-white p-5 shadow-sm">
-          <CheckCheck className="mb-2 text-emerald-600" />
-
-          <p className="text-sm text-slate-500">
-            Sudah Dibaca
-          </p>
-
-          <h2 className="text-2xl font-bold text-slate-800">
+        <div className="student-kpi-card">
+          <div className="student-kpi-card__top">
+            <span className="student-kpi-card__label">Sudah dibaca</span>
+            <span className="student-kpi-card__icon student-kpi-card__icon--teal" aria-hidden="true">
+              <CheckCheck size={16} />
+            </span>
+          </div>
+          <p className="student-kpi-card__value">
             {notifications.length - unreadCount}
-          </h2>
+          </p>
         </div>
-
       </div>
 
-      {/* Daftar Notifikasi */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-
+      <section className="student-panel">
+        <div className="student-panel__head">
           <div>
-            <h2 className="text-lg font-bold text-slate-800">
-              Pemberitahuan Terbaru
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Informasi aktivitas pengaduan fasilitas kampus.
-            </p>
-
-            <p className="mt-2 text-xs text-slate-400">
-              <RefreshCw
-                size={12}
-                className="mr-1 inline"
-              />
-              Pembaruan otomatis setiap 10 detik.
-              Terakhir diperbarui:{" "}
-              {lastUpdated.toLocaleTimeString("id-ID")}
+            <h2>Pemberitahuan Terbaru</h2>
+            <p className="student-panel__sub">
+              Pembaruan otomatis setiap 30 detik. Terakhir diperbarui:{" "}
+              {lastUpdated
+                ? lastUpdated.toLocaleTimeString("id-ID")
+                : "Baru dimuat"}
             </p>
           </div>
 
           <button
+            type="button"
             onClick={markAllAsRead}
             disabled={unreadCount === 0 || loading}
-            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:bg-slate-300"
+            aria-busy={loading}
+            className="student-primary-action"
           >
-            {loading
-              ? "Memproses..."
-              : "Tandai Semua Dibaca"}
+            <CheckCheck size={15} aria-hidden="true" />
+            {loading ? "Memproses..." : "Tandai Semua Dibaca"}
           </button>
-
         </div>
 
-        {/* Filter */}
-        <div className="mt-5 flex flex-wrap gap-2">
-
+        <div className="student-notif-filters mb-4">
           {[
-            {
-              value: "SEMUA",
-              label: "Semua",
-            },
-            {
-              value: "BELUM_DIBACA",
-              label: "Belum Dibaca",
-            },
-            {
-              value: "SUDAH_DIBACA",
-              label: "Sudah Dibaca",
-            },
+            { value: "SEMUA", label: "Semua" },
+            { value: "BELUM_DIBACA", label: "Belum Dibaca" },
+            { value: "SUDAH_DIBACA", label: "Sudah Dibaca" },
           ].map((item) => (
             <button
               key={item.value}
-              onClick={() => setFilter(item.value)}
-              className={`rounded-xl px-4 py-2 text-sm font-medium ${
-                filter === item.value
-                  ? "bg-blue-600 text-white"
-                  : "bg-slate-100 text-slate-600"
-              }`}
+              type="button"
+              onClick={() => {
+                setFilter(item.value);
+                setPage(1);
+              }}
+              aria-pressed={filter === item.value}
+              className="student-notif-filter"
             >
               {item.label}
             </button>
           ))}
-
         </div>
 
-        {/* Pesan Error */}
-        {error && (
-          <p className="mt-4 rounded-xl bg-red-50 p-3 text-sm text-red-700">
+        {error ? (
+          <p className="student-alert student-alert--error mb-4" role="alert">
             {error}
           </p>
-        )}
+        ) : null}
 
-        {/* Isi Notifikasi */}
-        <div className="mt-5 space-y-3">
+        {refreshError ? (
+          <div
+            className="student-alert student-alert--warning mb-4"
+            role="status"
+          >
+            <p>{refreshError}</p>
+            <button
+              type="button"
+              onClick={() => setRefreshKey((key) => key + 1)}
+              className="student-secondary-action"
+              style={{ minHeight: "34px" }}
+            >
+              Coba perbarui
+            </button>
+          </div>
+        ) : null}
 
+        <div className="space-y-3">
           {filteredNotifications.length === 0 ? (
-
-            <div className="rounded-xl border border-dashed py-14 text-center">
-
-              <Bell
-                size={40}
-                className="mx-auto text-slate-300"
-              />
-
-              <h3 className="mt-3 font-semibold text-slate-700">
-                Belum Ada Notifikasi
+            <div className="student-history__empty">
+              <Bell size={30} aria-hidden="true" />
+              <h3>
+                {notifications.length === 0
+                  ? "Belum Ada Notifikasi"
+                  : "Tidak Ada Notifikasi yang Cocok"}
               </h3>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Notifikasi pengaduan kamu akan muncul di sini.
+              <p>
+                {notifications.length === 0
+                  ? "Pembaruan pengaduan yang dikirim ke akun kamu akan muncul di sini."
+                  : "Ubah filter untuk melihat notifikasi lain."}
               </p>
-
+              {notifications.length > 0 && filter !== "SEMUA" ? (
+                <button
+                  type="button"
+                  onClick={() => setFilter("SEMUA")}
+                  className="student-secondary-action mt-3"
+                >
+                  Tampilkan semua notifikasi
+                </button>
+              ) : null}
             </div>
-
           ) : (
-
-            filteredNotifications.map((item) => (
-
+            paginatedNotifications.map((item) => (
               <div
                 key={item.id}
-                className={`rounded-xl border p-4 ${
-                  item.isRead
-                    ? "border-slate-200 bg-white"
-                    : "border-blue-200 bg-blue-50/60"
+                className={`student-notif-card${
+                  item.isRead ? "" : " student-notif-card--unread"
                 }`}
               >
-
-                <div className="flex gap-3">
-
-                  {/* Ikon */}
-                  <div
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${getColor(
-                      item.type
-                    )}`}
-                  >
-                    {getIcon(item.type)}
-                  </div>
-
-                  {/* Informasi */}
-                  <div className="min-w-0 flex-1">
-
-                    <div className="flex flex-wrap justify-between gap-2">
-
-                      <h3 className="font-bold text-slate-800">
-                        {item.title}
-                      </h3>
-
-                      {!item.isRead && (
-                        <span className="rounded-full bg-blue-100 px-2.5 py-1 text-xs font-semibold text-blue-700">
-                          Baru
-                        </span>
-                      )}
-
-                    </div>
-
-                    <p className="mt-1 text-sm leading-6 text-slate-600">
-                      {item.message}
-                    </p>
-
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-
-                      <span className="text-xs text-slate-400">
-                        {formatDate(item.createdAt)}
-                      </span>
-
-                      <div className="flex flex-wrap items-center gap-3">
-
-                        <Link
-                          href="/mahasiswa/pengaduan-saya"
-                          onClick={() => {
-                            if (!item.isRead) {
-                              void markAsRead(item.id);
-                            }
-                          }}
-                          className="text-sm font-semibold text-blue-600"
-                        >
-                          Lihat Pengaduan
-                        </Link>
-
-                        {!item.isRead && (
-                          <button
-                            onClick={() =>
-                              markAsRead(item.id)
-                            }
-                            className="flex items-center gap-1 text-sm font-semibold text-emerald-600"
-                          >
-                            <Check size={15} />
-                            Tandai Dibaca
-                          </button>
-                        )}
-
-                      </div>
-                    </div>
-
-                  </div>
+                <div
+                  className={`student-notif-card__icon ${getIconToneClass(
+                    item.type
+                  )}`}
+                >
+                  {getIcon(item.type)}
                 </div>
 
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3
+                      style={{
+                        margin: 0,
+                        fontSize: "14px",
+                        fontWeight: 700,
+                        color: "var(--student-navy)",
+                      }}
+                    >
+                      {item.title}
+                    </h3>
+
+                    {!item.isRead ? (
+                      <span className="student-badge student-badge--info">
+                        Baru
+                      </span>
+                    ) : null}
+                  </div>
+
+                  <p className="mt-1 text-sm leading-6 text-[#263238]">
+                    {item.message}
+                  </p>
+
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                    <time
+                      className="text-xs text-[#737373]"
+                      dateTime={item.createdAt}
+                    >
+                      {formatDate(item.createdAt)}
+                    </time>
+
+                    <div className="flex flex-wrap items-center gap-4">
+                      <Link
+                        href={detailHref(item)}
+                        onClick={() => {
+                          if (!item.isRead && !item.complaint?.id) {
+                            void markAsRead(item.id);
+                          }
+                        }}
+                        className="student-link"
+                      >
+                        Lihat Pengaduan
+                      </Link>
+
+                      {!item.isRead ? (
+                        <button
+                          type="button"
+                          onClick={() => markAsRead(item.id)}
+                          className="student-text-action"
+                          style={{ color: "var(--student-teal)" }}
+                        >
+                          <Check size={14} aria-hidden="true" />
+                          Tandai Dibaca
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
               </div>
-
             ))
-
           )}
-
         </div>
 
-      </div>
+        <div className="student-pagination">
+          <PaginationControls
+            currentPage={currentPage}
+            totalItems={filteredNotifications.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            itemLabel="notifikasi"
+          />
+        </div>
+      </section>
     </div>
   );
 }

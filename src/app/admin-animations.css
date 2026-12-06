@@ -1,0 +1,255 @@
+/* Admin Dashboard subtle motion & micro-interactions */
+
+@keyframes admin-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes admin-dropdown-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes admin-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes admin-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes admin-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* 1. Page entrance with subtle stagger */
+.admin-overview > .admin-page-heading,
+.admin-overview > .admin-summary,
+.admin-overview > .admin-section {
+  animation: admin-fade-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-overview > .admin-page-heading {
+  animation-delay: 0ms;
+}
+
+.admin-overview > .admin-summary {
+  animation-delay: 55ms;
+}
+
+.admin-overview > .admin-section:nth-of-type(2) {
+  animation-delay: 110ms;
+}
+
+.admin-overview > .admin-section:nth-of-type(3) {
+  animation-delay: 165ms;
+}
+
+/* 2. Statistic cards & summary hover elevation */
+.admin-summary {
+  transition:
+    border-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.admin-summary:hover {
+  box-shadow: 0 6px 20px rgba(23, 36, 58, 0.05);
+}
+
+.admin-summary__counts > div {
+  border-radius: 6px;
+  transition:
+    background-color 180ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-summary__counts > div:hover {
+  background-color: rgba(23, 36, 58, 0.035);
+  transform: translateY(-1px);
+}
+
+.admin-summary__value,
+.admin-summary__counts dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3. Quick actions & text links */
+.admin-button {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(23, 36, 58, 0.14);
+}
+
+.admin-button:active {
+  transform: translateY(0) scale(0.985);
+  box-shadow: none;
+}
+
+.admin-button svg,
+.admin-text-link svg {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-button:hover svg {
+  transform: translateX(2px);
+}
+
+.admin-text-link {
+  transition: color 160ms ease;
+}
+
+.admin-text-link:hover svg {
+  transform: translateX(3px);
+}
+
+/* 4. Sidebar navigation & account dropdown */
+.admin-nav__link {
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-nav__link:hover {
+  transform: translateX(2px);
+}
+
+.admin-nav__link svg {
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+
+.admin-nav__link:hover svg {
+  transform: scale(1.06);
+}
+
+.admin-account summary {
+  border-radius: 8px;
+  padding: 4px 8px;
+  transition: background-color 160ms ease;
+}
+
+.admin-account summary:hover {
+  background-color: rgba(23, 36, 58, 0.05);
+}
+
+.admin-account summary > svg:last-child {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.admin-account[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.admin-account[open] .admin-account__menu {
+  animation: admin-dropdown-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+
+.admin-account__menu button {
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.admin-account__menu button:hover:not(:disabled) {
+  background-color: rgba(125, 38, 56, 0.06);
+}
+
+/* 5. Mobile navigation drawer */
+.admin-drawer[open] {
+  animation: admin-drawer-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-drawer[open]::backdrop {
+  animation: admin-backdrop-in 200ms ease both;
+}
+
+/* 6. Recent complaints table & activity rows */
+.admin-table tbody tr {
+  transition: background-color 160ms ease;
+}
+
+.admin-table tbody tr:hover {
+  background-color: rgba(23, 36, 58, 0.03);
+}
+
+.admin-status {
+  transition:
+    background-color 180ms ease,
+    color 180ms ease,
+    border-color 180ms ease;
+}
+
+.admin-activity {
+  border-radius: 6px;
+  transition: background-color 160ms ease;
+}
+
+.admin-activity:hover {
+  background-color: rgba(23, 36, 58, 0.025);
+}
+
+/* 7. Skeleton loading shimmer */
+.admin-loading__bar {
+  background: linear-gradient(90deg, #e8e6e0 25%, #f2f0ea 50%, #e8e6e0 75%);
+  background-size: 200% 100%;
+  animation: admin-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-overview > .admin-page-heading,
+  .admin-overview > .admin-summary,
+  .admin-overview > .admin-section,
+  .admin-account[open] .admin-account__menu,
+  .admin-drawer[open],
+  .admin-drawer[open]::backdrop,
+  .admin-loading__bar {
+    animation: none !important;
+  }
+
+  .admin-summary__counts > div:hover,
+  .admin-button:hover,
+  .admin-button:active,
+  .admin-button:hover svg,
+  .admin-text-link:hover svg,
+  .admin-nav__link:hover,
+  .admin-nav__link:hover svg,
+  .admin-account[open] summary > svg:last-child {
+    transform: none !important;
+  }
+}

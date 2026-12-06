@@ -1,26 +1,27 @@
-
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import PaginationControls from "@/components/pagination-controls";
 import {
-  Search,
-  Plus,
-  Pencil,
-  Trash2,
-  Building2,
-  X,
-  CheckCircle2,
   AlertTriangle,
-  Wrench,
-  RefreshCw,
-  Eye,
-  MapPin,
+  Building2,
   CalendarDays,
+  CheckCircle2,
   ClipboardList,
-  User,
   Clock,
-  Layers,
+  Eye,
   Filter,
+  Layers,
+  MapPin,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  User,
+  Wrench,
+  X,
 } from "lucide-react";
 
 type Facility = {
@@ -84,16 +85,16 @@ const conditionOptions = [
 
 const categoryLabel = (value?: string | null) =>
   categoryOptions.find((item) => item.value === (value || "LAINNYA"))
-    ?.label ?? value ?? "Lainnya";
+    ?.label ??
+  value ??
+  "Lainnya";
 
 const conditionLabel = (value: string) =>
   conditionOptions.find((item) => item.value === value)?.label ?? value;
 
 function formatDate(value: string) {
   if (!value) return "-";
-
   const date = new Date(value);
-
   if (Number.isNaN(date.getTime())) return "-";
 
   return date.toLocaleString("id-ID", {
@@ -105,28 +106,12 @@ function formatDate(value: string) {
   });
 }
 
-function statusClass(status: string) {
-  switch (status) {
-    case "SELESAI":
-      return "bg-green-100 text-green-700";
-    case "DIPROSES":
-      return "bg-blue-100 text-blue-700";
-    case "DITOLAK":
-      return "bg-red-100 text-red-700";
-    default:
-      return "bg-yellow-100 text-yellow-700";
-  }
+function statusBadgeClass(status: string) {
+  return `admin-badge admin-badge--${status.toLowerCase()}`;
 }
 
-function conditionClass(condition: string) {
-  switch (condition) {
-    case "BAIK":
-      return "bg-green-100 text-green-700";
-    case "RUSAK_RINGAN":
-      return "bg-yellow-100 text-yellow-700";
-    default:
-      return "bg-red-100 text-red-700";
-  }
+function conditionBadgeClass(condition: string) {
+  return `admin-badge admin-badge--${condition.toLowerCase()}`;
 }
 
 const emptyForm = {
@@ -137,60 +122,94 @@ const emptyForm = {
   description: "",
 };
 
-export default function FacilityManager({
-  initialFacilities,
-}: Props) {
-  const [facilities, setFacilities] = useState<Facility[]>(
-    initialFacilities
-  );
+export default function FacilityManager({ initialFacilities }: Props) {
+  const [facilities, setFacilities] = useState<Facility[]>(initialFacilities);
 
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("SEMUA");
   const [categoryFilter, setCategoryFilter] = useState("SEMUA");
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Facility | null>(null);
 
   const [detail, setDetail] = useState<FacilityDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [editing, setEditing] = useState<Facility | null>(null);
   const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const [form, setForm] = useState(emptyForm);
+  const formDialogRef = useRef<HTMLDialogElement>(null);
+  const formCloseRef = useRef<HTMLButtonElement>(null);
+  const detailDialogRef = useRef<HTMLDialogElement>(null);
+  const detailCloseRef = useRef<HTMLButtonElement>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
 
-  // Statistik kondisi fasilitas
+  useEffect(() => {
+    const dialog = formDialogRef.current;
+    if (!dialog) return;
+
+    if (modalOpen && !dialog.open) {
+      dialog.showModal();
+      formCloseRef.current?.focus();
+    } else if (!modalOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [modalOpen]);
+
+  useEffect(() => {
+    const dialog = detailDialogRef.current;
+    if (!dialog) return;
+
+    if (detailOpen && !dialog.open) {
+      dialog.showModal();
+      detailCloseRef.current?.focus();
+    } else if (!detailOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [detailOpen]);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) return;
+
+    if (deleteTarget && !dialog.open) {
+      dialog.showModal();
+      cancelDeleteRef.current?.focus();
+    } else if (!deleteTarget && dialog.open) {
+      dialog.close();
+    }
+  }, [deleteTarget]);
+
   const stats = useMemo(
     () => ({
       total: facilities.length,
       baik: facilities.filter((f) => f.condition === "BAIK").length,
-      ringan: facilities.filter(
-        (f) => f.condition === "RUSAK_RINGAN"
-      ).length,
-      berat: facilities.filter(
-        (f) => f.condition === "RUSAK_BERAT"
-      ).length,
+      ringan: facilities.filter((f) => f.condition === "RUSAK_RINGAN").length,
+      berat: facilities.filter((f) => f.condition === "RUSAK_BERAT").length,
     }),
     [facilities]
   );
 
-  // Statistik kategori
   const categoryStats = useMemo(
     () =>
       categoryOptions.map((category) => ({
         ...category,
         total: facilities.filter(
-          (facility) =>
-            (facility.category || "LAINNYA") === category.value
+          (facility) => (facility.category || "LAINNYA") === category.value
         ).length,
       })),
     [facilities]
   );
 
-  // Pencarian dan filter
   const filtered = useMemo(() => {
     const keyword = search.toLowerCase().trim();
 
@@ -211,6 +230,14 @@ export default function FacilityManager({
       return matchSearch && matchCondition && matchCategory;
     });
   }, [facilities, search, filter, categoryFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedFacilities = useMemo(
+    () =>
+      filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize),
+    [filtered, currentPage, pageSize]
+  );
 
   function openAdd() {
     setEditing(null);
@@ -259,17 +286,13 @@ export default function FacilityManager({
       setDetail(result.facility);
     } catch (err) {
       setDetailOpen(false);
-      setError(
-        err instanceof Error ? err.message : "Terjadi kesalahan."
-      );
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     } finally {
       setDetailLoading(false);
     }
   }
 
-  async function saveFacility(
-    e: React.FormEvent<HTMLFormElement>
-  ) {
+  async function saveFacility(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
     setLoading(true);
@@ -295,9 +318,7 @@ export default function FacilityManager({
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message || "Gagal menyimpan fasilitas."
-        );
+        throw new Error(result.message || "Gagal menyimpan fasilitas.");
       }
 
       const savedFacility = result.facility as Facility;
@@ -329,24 +350,23 @@ export default function FacilityManager({
       setForm({ ...emptyForm });
       setMessage(result.message || "Fasilitas berhasil disimpan.");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Terjadi kesalahan."
-      );
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     } finally {
       setLoading(false);
     }
   }
 
-  async function deleteFacility(facility: Facility) {
-    const confirmed = window.confirm(
-      `Apakah Anda yakin ingin menghapus fasilitas "${facility.name}"?`
-    );
-
-    if (!confirmed) return;
-
+  function requestDeleteFacility(facility: Facility) {
     setError("");
     setMessage("");
+    setDeleteTarget(facility);
+  }
 
+  async function confirmDeleteFacility() {
+    const facility = deleteTarget;
+    if (!facility || deleting) return;
+
+    setDeleting(true);
     try {
       const response = await fetch("/api/fasilitas", {
         method: "DELETE",
@@ -361,9 +381,7 @@ export default function FacilityManager({
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message || "Gagal menghapus fasilitas."
-        );
+        throw new Error(result.message || "Gagal menghapus fasilitas.");
       }
 
       setFacilities((current) =>
@@ -371,10 +389,12 @@ export default function FacilityManager({
       );
 
       setMessage(result.message || "Fasilitas berhasil dihapus.");
+      setDeleteTarget(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Terjadi kesalahan."
-      );
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -382,160 +402,194 @@ export default function FacilityManager({
     setSearch("");
     setFilter("SEMUA");
     setCategoryFilter("SEMUA");
+    setPage(1);
   }
 
+  const statItems = [
+    {
+      title: "Total fasilitas",
+      value: stats.total,
+      icon: Building2,
+      iconClass: "admin-kpi-card__icon--blue",
+    },
+    {
+      title: "Kondisi baik",
+      value: stats.baik,
+      icon: CheckCircle2,
+      iconClass: "admin-kpi-card__icon--teal",
+    },
+    {
+      title: "Rusak ringan",
+      value: stats.ringan,
+      icon: Wrench,
+      iconClass: "admin-kpi-card__icon--amber",
+    },
+    {
+      title: "Rusak berat",
+      value: stats.berat,
+      icon: AlertTriangle,
+      iconClass: "admin-kpi-card__icon--maroon",
+    },
+  ];
+
+  const hasActiveFilter =
+    Boolean(search.trim()) ||
+    filter !== "SEMUA" ||
+    categoryFilter !== "SEMUA";
+
   return (
-    <div className="space-y-6">
-      {/* NOTIFIKASI */}
-      {message && (
-        <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
-          <CheckCircle2 size={18} className="shrink-0" />
-          <span>{message}</span>
+    <>
+      {message ? (
+        <div
+          className="admin-alert admin-alert--success"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 size={16} aria-hidden="true" />
+            <span>{message}</span>
+          </span>
           <button
-            className="ml-auto"
+            type="button"
+            className="admin-icon-btn"
+            style={{ width: "28px", height: "28px" }}
             onClick={() => setMessage("")}
             aria-label="Tutup notifikasi"
           >
-            <X size={16} />
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
-      )}
+      ) : null}
 
-      {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <AlertTriangle size={18} className="shrink-0" />
-          <span>{error}</span>
+      {error ? (
+        <div className="admin-alert admin-alert--error" role="alert">
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{error}</span>
+          </span>
           <button
-            className="ml-auto"
+            type="button"
+            className="admin-icon-btn"
+            style={{ width: "28px", height: "28px" }}
             onClick={() => setError("")}
             aria-label="Tutup pesan kesalahan"
           >
-            <X size={16} />
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
-      )}
+      ) : null}
 
-      {/* STATISTIK KONDISI */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          title="Total Fasilitas"
-          value={stats.total}
-          icon={<Building2 size={22} />}
-          color="blue"
-        />
+      <section
+        className="admin-kpi-grid admin-kpi-grid--4"
+        aria-label="Statistik kondisi fasilitas"
+      >
+        {statItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <div className="admin-kpi-card" key={item.title}>
+              <div className="admin-kpi-card__top">
+                <span className="admin-kpi-card__label">{item.title}</span>
+                <span
+                  className={`admin-kpi-card__icon ${item.iconClass}`}
+                  aria-hidden="true"
+                >
+                  <Icon size={16} />
+                </span>
+              </div>
+              <p className="admin-kpi-card__value">{item.value}</p>
+            </div>
+          );
+        })}
+      </section>
 
-        <StatCard
-          title="Kondisi Baik"
-          value={stats.baik}
-          icon={<CheckCircle2 size={22} />}
-          color="green"
-        />
-
-        <StatCard
-          title="Rusak Ringan"
-          value={stats.ringan}
-          icon={<Wrench size={22} />}
-          color="yellow"
-        />
-
-        <StatCard
-          title="Rusak Berat"
-          value={stats.berat}
-          icon={<AlertTriangle size={22} />}
-          color="red"
-        />
-      </div>
-
-      {/* REKAP KATEGORI */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
-            <Layers size={21} />
-          </div>
-
+      <section className="admin-panel">
+        <div className="admin-panel__head">
           <div>
-            <h3 className="font-bold text-gray-800">
+            <h2 className="inline-flex items-center gap-2">
+              <Layers size={16} color="var(--admin-blue)" aria-hidden="true" />
               Rekap Kategori Fasilitas
-            </h3>
-            <p className="text-xs text-gray-500">
+            </h2>
+            <p className="admin-panel__sub">
               Pilih kategori untuk menampilkan fasilitas sesuai kelompoknya.
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-7">
+        <div className="admin-chip-grid">
           {categoryStats.map((item) => (
             <button
               key={item.value}
               type="button"
-              onClick={() =>
+              aria-pressed={categoryFilter === item.value}
+              onClick={() => {
                 setCategoryFilter(
-                  categoryFilter === item.value
-                    ? "SEMUA"
-                    : item.value
-                )
-              }
-              className={`rounded-xl border p-3 text-left transition ${
-                categoryFilter === item.value
-                  ? "border-blue-400 bg-blue-50"
-                  : "border-gray-100 bg-gray-50 hover:border-blue-200 hover:bg-blue-50"
-              }`}
+                  categoryFilter === item.value ? "SEMUA" : item.value
+                );
+                setPage(1);
+              }}
+              className="admin-chip-tile"
             >
-              <p className="text-xs leading-5 text-gray-500">
-                {item.label}
-              </p>
-              <p className="mt-2 text-2xl font-bold text-gray-800">
-                {item.total}
-              </p>
-              <p className="mt-1 text-[11px] text-gray-400">
-                Fasilitas
-              </p>
+              <span className="admin-chip-tile__label">{item.label}</span>
+              <span className="admin-chip-tile__value">{item.total}</span>
+              <span className="admin-table-sub">Fasilitas</span>
             </button>
           ))}
         </div>
       </section>
 
-      {/* INVENTARIS */}
-      <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-5 md:flex-row md:items-center">
+      <section className="admin-panel">
+        <div className="admin-panel__head">
           <div>
-            <h2 className="text-lg font-bold text-gray-800">
-              Inventaris Fasilitas
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Kelola nama, kategori, lokasi, kondisi, dan riwayat fasilitas kampus.
+            <h2>Inventaris Fasilitas</h2>
+            <p className="admin-panel__sub">
+              Kelola nama, kategori, lokasi, kondisi, dan riwayat fasilitas
+              kampus.
             </p>
           </div>
 
           <button
+            type="button"
             onClick={openAdd}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+            className="admin-btn admin-btn--primary"
           >
-            <Plus size={17} />
+            <Plus size={15} aria-hidden="true" />
             Tambah Fasilitas
           </button>
         </div>
 
-        {/* PENCARIAN DAN FILTER */}
-        <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-2 xl:grid-cols-4">
-          <div className="relative xl:col-span-2">
-            <Search
-              size={18}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-
+        <div className="admin-toolbar">
+          <div className="admin-search-box">
+            <Search size={16} aria-hidden="true" />
+            <label htmlFor="admin-facility-search" className="admin-visually-hidden">
+              Cari nama, lokasi, atau kategori fasilitas
+            </label>
             <input
+              id="admin-facility-search"
+              type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Cari nama, lokasi, kategori..."
-              className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-blue-500"
+              className="admin-input"
             />
           </div>
 
+          <label
+            htmlFor="admin-facility-category-filter"
+            className="admin-visually-hidden"
+          >
+            Filter fasilitas berdasarkan kategori
+          </label>
           <select
+            id="admin-facility-category-filter"
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+            onChange={(e) => {
+              setCategoryFilter(e.target.value);
+              setPage(1);
+            }}
+            className="admin-select admin-select--auto"
           >
             <option value="SEMUA">Semua Kategori</option>
             {categoryOptions.map((item) => (
@@ -545,10 +599,20 @@ export default function FacilityManager({
             ))}
           </select>
 
+          <label
+            htmlFor="admin-facility-condition-filter"
+            className="admin-visually-hidden"
+          >
+            Filter fasilitas berdasarkan kondisi
+          </label>
           <select
+            id="admin-facility-condition-filter"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setPage(1);
+            }}
+            className="admin-select admin-select--auto"
           >
             <option value="SEMUA">Semua Kondisi</option>
             {conditionOptions.map((item) => (
@@ -559,258 +623,301 @@ export default function FacilityManager({
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-4">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500">
-            <Filter size={14} />
+        <div className="admin-filter-bar">
+          <div className="inline-flex flex-wrap items-center gap-2">
+            <Filter size={13} aria-hidden="true" />
             <span>Filter aktif:</span>
-            <span className="font-semibold text-gray-700">
+            <strong style={{ color: "var(--admin-navy)" }}>
               {categoryFilter === "SEMUA"
                 ? "Semua Kategori"
                 : categoryLabel(categoryFilter)}
-            </span>
-            <span>·</span>
-            <span className="font-semibold text-gray-700">
-              {filter === "SEMUA"
-                ? "Semua Kondisi"
-                : conditionLabel(filter)}
-            </span>
+            </strong>
+            <span aria-hidden="true">·</span>
+            <strong style={{ color: "var(--admin-navy)" }}>
+              {filter === "SEMUA" ? "Semua Kondisi" : conditionLabel(filter)}
+            </strong>
           </div>
 
-          <button
-            onClick={resetFilters}
-            className="text-xs font-semibold text-blue-600 hover:text-blue-800"
-          >
-            Reset Filter
-          </button>
+          {hasActiveFilter ? (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="admin-text-link"
+              style={{ border: 0, background: "transparent", cursor: "pointer" }}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Reset Filter
+            </button>
+          ) : null}
         </div>
 
-        {/* TABEL */}
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1050px] text-left text-sm">
-            <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+        <div
+          className="admin-table-scroll"
+          role="region"
+          aria-label="Tabel inventaris fasilitas"
+          tabIndex={0}
+        >
+          <table className="admin-data-table" style={{ minWidth: "960px" }}>
+            <thead>
               <tr>
-                <th className="px-5 py-4">No.</th>
-                <th className="px-5 py-4">Nama Fasilitas</th>
-                <th className="px-5 py-4">Kategori</th>
-                <th className="px-5 py-4">Lokasi</th>
-                <th className="px-5 py-4">Kondisi</th>
-                <th className="px-5 py-4">Pengaduan</th>
-                <th className="px-5 py-4">Aksi</th>
+                <th scope="col">No.</th>
+                <th scope="col">Nama Fasilitas</th>
+                <th scope="col">Kategori</th>
+                <th scope="col">Lokasi</th>
+                <th scope="col">Kondisi</th>
+                <th scope="col">Pengaduan</th>
+                <th scope="col">Aksi</th>
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-gray-100">
-              {filtered.map((facility, index) => (
-                <tr key={facility.id} className="hover:bg-gray-50">
-                  <td className="px-5 py-4 text-gray-500">
-                    {index + 1}
+            <tbody>
+              {paginatedFacilities.map((facility, index) => (
+                <tr key={facility.id}>
+                  <td style={{ color: "var(--admin-muted)" }}>
+                    {(currentPage - 1) * pageSize + index + 1}
                   </td>
 
-                  <td className="px-5 py-4">
-                    <div className="font-semibold text-gray-800">
-                      {facility.name}
-                    </div>
-                    <div className="mt-1 max-w-xs truncate text-xs text-gray-400">
+                  <td>
+                    <div className="admin-table-title">{facility.name}</div>
+                    <div className="admin-table-sub max-w-xs truncate">
                       {facility.description || "Tidak ada deskripsi"}
                     </div>
                   </td>
 
-                  <td className="px-5 py-4">
-                    <span className="inline-flex rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                  <td>
+                    <span className="admin-badge admin-badge--info">
                       {categoryLabel(facility.category)}
                     </span>
                   </td>
 
-                  <td className="px-5 py-4 text-gray-600">
-                    {facility.location}
-                  </td>
+                  <td>{facility.location}</td>
 
-                  <td className="px-5 py-4">
-                    <span
-                      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${conditionClass(
-                        facility.condition
-                      )}`}
-                    >
+                  <td>
+                    <span className={conditionBadgeClass(facility.condition)}>
                       {conditionLabel(facility.condition)}
                     </span>
                   </td>
 
-                  <td className="px-5 py-4 text-gray-600">
+                  <td className="tabular-nums">
                     {facility._count?.complaints ?? 0}
                   </td>
 
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-2">
+                  <td>
+                    <div className="flex items-center gap-1.5">
                       <button
+                        type="button"
                         onClick={() => openDetail(facility)}
-                        title="Lihat detail fasilitas"
-                        className="rounded-lg border border-green-200 p-2 text-green-600 hover:bg-green-50"
+                        aria-label={`Lihat detail fasilitas ${facility.name}`}
+                        className="admin-icon-btn"
+                        title="Detail fasilitas"
                       >
-                        <Eye size={15} />
+                        <Eye size={15} aria-hidden="true" />
                       </button>
 
                       <button
+                        type="button"
                         onClick={() => openEdit(facility)}
+                        aria-label={`Edit fasilitas ${facility.name}`}
+                        className="admin-icon-btn"
                         title="Edit fasilitas"
-                        className="rounded-lg border border-blue-200 p-2 text-blue-600 hover:bg-blue-50"
                       >
-                        <Pencil size={15} />
+                        <Pencil size={15} aria-hidden="true" />
                       </button>
 
                       <button
-                        onClick={() => deleteFacility(facility)}
+                        type="button"
+                        onClick={() => requestDeleteFacility(facility)}
+                        aria-label={`Hapus fasilitas ${facility.name}`}
+                        className="admin-icon-btn admin-icon-btn--danger"
                         title="Hapus fasilitas"
-                        className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50"
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={15} aria-hidden="true" />
                       </button>
                     </div>
                   </td>
                 </tr>
               ))}
 
-              {filtered.length === 0 && (
+              {filtered.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="px-5 py-12 text-center text-gray-500"
-                  >
-                    <Building2
-                      size={32}
-                      className="mx-auto mb-3 text-gray-300"
-                    />
-                    Tidak ada fasilitas yang ditemukan.
+                  <td colSpan={7}>
+                    <div className="admin-empty-state">
+                      <Building2
+                        size={28}
+                        style={{ margin: "0 auto", color: "var(--admin-muted)" }}
+                        aria-hidden="true"
+                      />
+                      <strong>
+                        {facilities.length === 0
+                          ? "Belum ada fasilitas terdaftar"
+                          : "Tidak ada fasilitas yang cocok dengan filter"}
+                      </strong>
+                      <p>
+                        {facilities.length === 0
+                          ? "Tambahkan fasilitas baru untuk mulai mencatat inventaris."
+                          : "Ubah kata kunci pencarian atau reset filter untuk melihat fasilitas lain."}
+                      </p>
+                      {facilities.length > 0 && hasActiveFilter ? (
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                          className="admin-btn admin-btn--secondary admin-btn--sm mt-3"
+                        >
+                          Hapus pencarian dan filter
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
-              )}
+              ) : null}
             </tbody>
           </table>
         </div>
 
-        <div className="border-t border-gray-100 px-5 py-4 text-xs text-gray-500">
+        <p className="mt-3 text-xs text-[#737373]">
           Menampilkan {filtered.length} dari {facilities.length} fasilitas.
+        </p>
+        <div className="admin-pagination">
+          <PaginationControls
+            currentPage={currentPage}
+            totalItems={filtered.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            itemLabel="fasilitas"
+            variant="admin"
+          />
         </div>
       </section>
 
       {/* MODAL TAMBAH DAN EDIT */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b p-5">
+      <dialog
+        ref={formDialogRef}
+        aria-labelledby="admin-facility-form-title"
+        className="admin-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          setModalOpen(false);
+        }}
+        onClose={() => setModalOpen(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setModalOpen(false);
+        }}
+      >
+        {modalOpen ? (
+          <div className="admin-dialog__card admin-dialog__card--md">
+            <div className="admin-dialog__header">
               <div>
-                <h3 className="text-lg font-bold text-gray-800">
+                <h2 id="admin-facility-form-title">
                   {editing ? "Edit Fasilitas" : "Tambah Fasilitas"}
-                </h3>
-                <p className="text-sm text-gray-500">
-                  Lengkapi informasi fasilitas kampus.
-                </p>
+                </h2>
+                <p>Lengkapi informasi fasilitas kampus.</p>
               </div>
 
               <button
+                type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+                aria-label="Tutup formulir fasilitas"
+                ref={formCloseRef}
+                className="admin-icon-btn"
               >
-                <X size={19} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={saveFacility} className="space-y-4 p-5">
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Nama Fasilitas *
-                </label>
-                <input
-                  required
-                  value={form.name}
-                  onChange={(e) =>
-                    setForm({ ...form, name: e.target.value })
-                  }
-                  placeholder="Contoh: Proyektor Epson"
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Kategori Fasilitas *
-                </label>
-                <select
-                  required
-                  value={form.category}
-                  onChange={(e) =>
-                    setForm({ ...form, category: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                >
-                  {categoryOptions.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Lokasi *
-                </label>
-                <input
-                  required
-                  value={form.location}
-                  onChange={(e) =>
-                    setForm({ ...form, location: e.target.value })
-                  }
-                  placeholder="Contoh: Gedung TIK, Ruang 101"
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Kondisi *
-                </label>
-                <select
-                  required
-                  value={form.condition}
-                  onChange={(e) =>
-                    setForm({ ...form, condition: e.target.value })
-                  }
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                >
-                  {conditionOptions.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Deskripsi
-                </label>
-                <textarea
-                  rows={3}
-                  value={form.description}
-                  onChange={(e) =>
-                    setForm({ ...form, description: e.target.value })
-                  }
-                  placeholder="Keterangan tambahan fasilitas..."
-                  className="w-full resize-none rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              {error && (
-                <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                  {error}
+            <form onSubmit={saveFacility} style={{ display: "contents" }}>
+              <div className="admin-dialog__body">
+                <div className="admin-field">
+                  <label htmlFor="admin-facility-name">Nama Fasilitas *</label>
+                  <input
+                    id="admin-facility-name"
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="Contoh: Proyektor Epson"
+                    className="admin-input"
+                  />
                 </div>
-              )}
 
-              <div className="flex justify-end gap-3 border-t pt-4">
+                <div className="admin-field">
+                  <label htmlFor="admin-facility-category">
+                    Kategori Fasilitas *
+                  </label>
+                  <select
+                    id="admin-facility-category"
+                    required
+                    value={form.category}
+                    onChange={(e) =>
+                      setForm({ ...form, category: e.target.value })
+                    }
+                    className="admin-select"
+                  >
+                    {categoryOptions.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="admin-field">
+                  <label htmlFor="admin-facility-location">Lokasi *</label>
+                  <input
+                    id="admin-facility-location"
+                    required
+                    value={form.location}
+                    onChange={(e) =>
+                      setForm({ ...form, location: e.target.value })
+                    }
+                    placeholder="Contoh: Gedung TIK, Ruang 101"
+                    className="admin-input"
+                  />
+                </div>
+
+                <div className="admin-field">
+                  <label htmlFor="admin-facility-condition">Kondisi *</label>
+                  <select
+                    id="admin-facility-condition"
+                    required
+                    value={form.condition}
+                    onChange={(e) =>
+                      setForm({ ...form, condition: e.target.value })
+                    }
+                    className="admin-select"
+                  >
+                    {conditionOptions.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="admin-field">
+                  <label htmlFor="admin-facility-description">Deskripsi</label>
+                  <textarea
+                    id="admin-facility-description"
+                    rows={3}
+                    value={form.description}
+                    onChange={(e) =>
+                      setForm({ ...form, description: e.target.value })
+                    }
+                    placeholder="Keterangan tambahan fasilitas..."
+                    className="admin-textarea"
+                  />
+                </div>
+
+                {error ? (
+                  <div className="admin-alert admin-alert--error" role="alert">
+                    {error}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+                  className="admin-btn admin-btn--secondary"
                 >
                   Batal
                 </button>
@@ -818,273 +925,370 @@ export default function FacilityManager({
                 <button
                   disabled={loading}
                   type="submit"
-                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="admin-btn admin-btn--primary"
                 >
-                  {loading && (
-                    <RefreshCw size={15} className="animate-spin" />
-                  )}
+                  {loading ? (
+                    <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
+                  ) : null}
                   {loading ? "Menyimpan..." : "Simpan Fasilitas"}
                 </button>
               </div>
             </form>
           </div>
-        </div>
-      )}
+        ) : null}
+      </dialog>
 
       {/* MODAL DETAIL */}
-      {detailOpen && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/50 p-4">
-          <div className="my-6 w-full max-w-4xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-gray-100 p-5">
+      <dialog
+        ref={detailDialogRef}
+        aria-labelledby="admin-facility-detail-title"
+        className="admin-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          setDetailOpen(false);
+          setDetail(null);
+        }}
+        onClose={() => {
+          setDetailOpen(false);
+          setDetail(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            setDetailOpen(false);
+            setDetail(null);
+          }
+        }}
+      >
+        {detailOpen ? (
+          <div className="admin-dialog__card admin-dialog__card--lg">
+            <div className="admin-dialog__header">
               <div>
-                <h3 className="text-lg font-bold text-gray-800">
-                  Detail Fasilitas
-                </h3>
-                <p className="text-sm text-gray-500">
-                  Informasi dan riwayat pengaduan fasilitas.
-                </p>
+                <p className="admin-eyebrow">Inventaris Kampus</p>
+                <h2 id="admin-facility-detail-title">Detail Fasilitas</h2>
+                <p>Informasi dan riwayat pengaduan fasilitas.</p>
               </div>
 
               <button
+                type="button"
                 onClick={() => {
                   setDetailOpen(false);
                   setDetail(null);
                 }}
-                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+                aria-label="Tutup detail fasilitas"
+                ref={detailCloseRef}
+                className="admin-icon-btn"
               >
-                <X size={20} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
-            {detailLoading ? (
-              <div className="flex flex-col items-center justify-center py-20 text-gray-500">
-                <RefreshCw
-                  size={30}
-                  className="mb-3 animate-spin text-blue-600"
-                />
-                <p className="text-sm">Memuat detail fasilitas...</p>
-              </div>
-            ) : detail ? (
-              <div className="max-h-[75vh] space-y-6 overflow-y-auto p-5">
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <DetailInfo
-                    icon={<Building2 />}
-                    label="Nama Fasilitas"
-                    value={detail.name}
+            <div className="admin-dialog__body">
+              {detailLoading ? (
+                <div className="admin-empty-state">
+                  <RefreshCw
+                    size={26}
+                    className="animate-spin mx-auto mb-2"
+                    style={{ color: "var(--admin-blue)" }}
+                    aria-hidden="true"
                   />
-
-                  <DetailInfo
-                    icon={<MapPin />}
-                    label="Lokasi"
-                    value={detail.location}
-                  />
-
-                  <div className="rounded-xl border border-gray-200 p-4">
-                    <p className="mb-2 text-xs font-medium text-gray-500">
-                      Kategori Fasilitas
-                    </p>
-                    <span className="inline-flex rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-700">
-                      {categoryLabel(detail.category)}
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl border border-gray-200 p-4">
-                    <p className="mb-2 text-xs font-medium text-gray-500">
-                      Kondisi Fasilitas
-                    </p>
-                    <span
-                      className={`inline-flex rounded-full px-3 py-1.5 text-sm font-semibold ${conditionClass(
-                        detail.condition
-                      )}`}
-                    >
-                      {conditionLabel(detail.condition)}
-                    </span>
-                  </div>
+                  <p>Memuat detail fasilitas...</p>
                 </div>
+              ) : detail ? (
+                <>
+                  <div className="admin-detail-grid">
+                    <DetailInfo
+                      icon={<Building2 size={15} aria-hidden="true" />}
+                      label="Nama Fasilitas"
+                      value={detail.name}
+                    />
 
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <DetailInfo
-                    icon={<CalendarDays />}
-                    label="Tanggal Ditambahkan"
-                    value={formatDate(detail.createdAt)}
-                  />
+                    <DetailInfo
+                      icon={<MapPin size={15} aria-hidden="true" />}
+                      label="Lokasi"
+                      value={detail.location}
+                    />
 
-                  <DetailInfo
-                    icon={<ClipboardList />}
-                    label="Total Pengaduan"
-                    value={`${detail._count?.complaints ?? detail.complaints.length} pengaduan`}
-                  />
-                </div>
-
-                <div className="rounded-xl border border-gray-200 p-4">
-                  <h4 className="mb-2 text-sm font-bold text-gray-800">
-                    Deskripsi Fasilitas
-                  </h4>
-                  <p className="whitespace-pre-wrap text-sm leading-6 text-gray-600">
-                    {detail.description || "Belum ada deskripsi fasilitas."}
-                  </p>
-                </div>
-
-                {/* RIWAYAT PENGADUAN */}
-                <section>
-                  <div className="mb-4 flex items-center justify-between">
-                    <div>
-                      <h4 className="font-bold text-gray-800">
-                        Riwayat Pengaduan
-                      </h4>
-                      <p className="mt-1 text-xs text-gray-500">
-                        Daftar pengaduan yang terhubung dengan fasilitas ini.
-                      </p>
+                    <div className="admin-detail-cell">
+                      <span className="admin-detail-cell__label">
+                        Kategori Fasilitas
+                      </span>
+                      <div className="mt-1.5">
+                        <span className="admin-badge admin-badge--info">
+                          {categoryLabel(detail.category)}
+                        </span>
+                      </div>
                     </div>
 
-                    <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                      {detail.complaints.length} Data
-                    </span>
+                    <div className="admin-detail-cell">
+                      <span className="admin-detail-cell__label">
+                        Kondisi Fasilitas
+                      </span>
+                      <div className="mt-1.5">
+                        <span className={conditionBadgeClass(detail.condition)}>
+                          {conditionLabel(detail.condition)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <DetailInfo
+                      icon={<CalendarDays size={15} aria-hidden="true" />}
+                      label="Tanggal Ditambahkan"
+                      value={formatDate(detail.createdAt)}
+                    />
+
+                    <DetailInfo
+                      icon={<ClipboardList size={15} aria-hidden="true" />}
+                      label="Total Pengaduan"
+                      value={`${detail._count?.complaints ?? detail.complaints.length} pengaduan`}
+                    />
                   </div>
 
-                  {detail.complaints.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-300 py-10 text-center">
-                      <ClipboardList
-                        size={32}
-                        className="mx-auto mb-3 text-gray-300"
-                      />
-                      <p className="text-sm font-medium text-gray-600">
-                        Belum ada pengaduan untuk fasilitas ini.
-                      </p>
-                      <p className="mt-1 text-xs text-gray-400">
-                        Pengaduan akan tampil jika terhubung dengan fasilitas ini.
-                      </p>
+                  <div>
+                    <p className="admin-detail-cell__label mb-1.5">
+                      Deskripsi Fasilitas
+                    </p>
+                    <div className="admin-surface-note">
+                      {detail.description || "Belum ada deskripsi fasilitas."}
                     </div>
-                  ) : (
-                    <div className="space-y-3">
-                      {detail.complaints.map((complaint) => (
-                        <div
-                          key={complaint.id}
-                          className="rounded-xl border border-gray-200 p-4"
+                  </div>
+
+                  <section>
+                    <div className="flex items-center justify-between gap-3 mb-3">
+                      <div>
+                        <h3
+                          style={{
+                            margin: 0,
+                            fontSize: "14px",
+                            fontWeight: 700,
+                            color: "var(--admin-navy)",
+                          }}
                         >
-                          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                            <div className="min-w-0">
-                              <h5 className="font-semibold text-gray-800">
-                                {complaint.title}
-                              </h5>
-                              <p className="mt-1 text-xs text-gray-500">
-                                {complaint.category || "Kategori tidak tersedia"}
-                                {" · "}
-                                {complaint.location}
-                              </p>
-                            </div>
+                          Riwayat Pengaduan
+                        </h3>
+                        <p className="admin-table-sub">
+                          Daftar pengaduan yang terhubung dengan fasilitas ini.
+                        </p>
+                      </div>
 
-                            <div className="flex flex-wrap gap-2">
-                              <span
-                                className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(
-                                  complaint.status
-                                )}`}
-                              >
-                                {complaint.status}
-                              </span>
-                              <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-600">
-                                {complaint.priority}
-                              </span>
-                            </div>
-                          </div>
+                      <span className="admin-badge admin-badge--info">
+                        {detail.complaints.length} Data
+                      </span>
+                    </div>
 
-                          <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-gray-600">
-                            {complaint.description}
-                          </p>
-
-                          <div className="mt-4 grid grid-cols-1 gap-3 border-t border-gray-100 pt-3 sm:grid-cols-2">
-                            <div className="flex items-start gap-2 text-xs text-gray-500">
-                              <User
-                                size={15}
-                                className="mt-0.5 shrink-0"
-                              />
-                              <div>
-                                <p className="font-semibold text-gray-700">
-                                  Pelapor
+                    {detail.complaints.length === 0 ? (
+                      <div
+                        className="admin-empty-state"
+                        style={{
+                          border: "1px dashed var(--admin-border-strong)",
+                          borderRadius: "var(--admin-radius-sm)",
+                        }}
+                      >
+                        <ClipboardList
+                          size={26}
+                          style={{ margin: "0 auto", color: "var(--admin-muted)" }}
+                          aria-hidden="true"
+                        />
+                        <strong>Belum ada pengaduan untuk fasilitas ini</strong>
+                        <p>
+                          Pengaduan akan tampil jika terhubung dengan fasilitas
+                          ini.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-3">
+                        {detail.complaints.map((complaint) => (
+                          <div
+                            key={complaint.id}
+                            className="admin-panel"
+                            style={{ padding: "14px 16px" }}
+                          >
+                            <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                              <div className="min-w-0">
+                                <h4
+                                  style={{
+                                    margin: 0,
+                                    fontSize: "14px",
+                                    fontWeight: 600,
+                                    color: "var(--admin-navy)",
+                                  }}
+                                >
+                                  {complaint.title}
+                                </h4>
+                                <p className="admin-table-sub">
+                                  {complaint.category ||
+                                    "Kategori tidak tersedia"}{" "}
+                                  · {complaint.location}
                                 </p>
-                                <p>{complaint.reporter.name}</p>
-                                <p>{complaint.reporter.email}</p>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                <span
+                                  className={statusBadgeClass(complaint.status)}
+                                >
+                                  {complaint.status}
+                                </span>
+                                <span className="admin-badge">
+                                  {complaint.priority}
+                                </span>
                               </div>
                             </div>
 
-                            <div className="flex items-start gap-2 text-xs text-gray-500">
-                              <Wrench
-                                size={15}
-                                className="mt-0.5 shrink-0"
-                              />
-                              <div>
-                                <p className="font-semibold text-gray-700">
-                                  Teknisi
-                                </p>
+                            <p
+                              className="mt-2.5 text-sm leading-6 text-[#263238] whitespace-pre-wrap"
+                            >
+                              {complaint.description}
+                            </p>
+
+                            <div className="admin-detail-grid mt-3">
+                              <div className="admin-detail-cell">
+                                <span className="admin-detail-cell__label inline-flex items-center gap-1">
+                                  <User size={12} aria-hidden="true" /> Pelapor
+                                </span>
+                                <span className="admin-detail-cell__value">
+                                  {complaint.reporter.name}
+                                </span>
+                                <span className="admin-table-sub">
+                                  {complaint.reporter.email}
+                                </span>
+                              </div>
+
+                              <div className="admin-detail-cell">
+                                <span className="admin-detail-cell__label inline-flex items-center gap-1">
+                                  <Wrench size={12} aria-hidden="true" /> Teknisi
+                                </span>
                                 {complaint.technician ? (
                                   <>
-                                    <p>{complaint.technician.name}</p>
-                                    <p>{complaint.technician.email}</p>
+                                    <span className="admin-detail-cell__value">
+                                      {complaint.technician.name}
+                                    </span>
+                                    <span className="admin-table-sub">
+                                      {complaint.technician.email}
+                                    </span>
                                   </>
                                 ) : (
-                                  <p>Belum ditugaskan</p>
+                                  <span className="admin-table-sub">
+                                    Belum ditugaskan
+                                  </span>
                                 )}
                               </div>
                             </div>
-                          </div>
 
-                          {complaint.response && (
-                            <div className="mt-3 rounded-lg bg-blue-50 p-3 text-xs text-blue-800">
-                              <p className="mb-1 font-semibold">
-                                Tanggapan Admin
-                              </p>
-                              <p className="whitespace-pre-wrap">
-                                {complaint.response}
-                              </p>
+                            {complaint.response ? (
+                              <div className="admin-alert admin-alert--info mt-3">
+                                <div>
+                                  <strong>Tanggapan Admin</strong>
+                                  <p className="mt-1 whitespace-pre-wrap">
+                                    {complaint.response}
+                                  </p>
+                                </div>
+                              </div>
+                            ) : null}
+
+                            {complaint.technicianReport ? (
+                              <div className="admin-alert admin-alert--success mt-2">
+                                <div>
+                                  <strong>Laporan Teknisi</strong>
+                                  <p className="mt-1 whitespace-pre-wrap">
+                                    {complaint.technicianReport}
+                                  </p>
+                                </div>
+                              </div>
+                            ) : null}
+
+                            <div
+                              className="mt-3 pt-2.5 flex items-center gap-1.5 text-xs text-[#737373]"
+                              style={{ borderTop: "1px solid var(--admin-border)" }}
+                            >
+                              <Clock size={13} aria-hidden="true" />
+                              Dibuat: {formatDate(complaint.createdAt)}
                             </div>
-                          )}
-
-                          {complaint.technicianReport && (
-                            <div className="mt-2 rounded-lg bg-green-50 p-3 text-xs text-green-800">
-                              <p className="mb-1 font-semibold">
-                                Laporan Teknisi
-                              </p>
-                              <p className="whitespace-pre-wrap">
-                                {complaint.technicianReport}
-                              </p>
-                            </div>
-                          )}
-
-                          <div className="mt-3 flex items-center gap-2 border-t border-gray-100 pt-3 text-xs text-gray-400">
-                            <Clock size={14} />
-                            Dibuat: {formatDate(complaint.createdAt)}
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-              </div>
-            ) : (
-              <div className="p-10 text-center text-sm text-gray-500">
-                Data detail fasilitas tidak tersedia.
-              </div>
-            )}
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </>
+              ) : (
+                <div className="admin-empty-state">
+                  Data detail fasilitas tidak tersedia.
+                </div>
+              )}
+            </div>
 
-            <div className="flex justify-end border-t border-gray-100 p-4">
+            <div className="admin-dialog__footer">
               <button
+                type="button"
                 onClick={() => {
                   setDetailOpen(false);
                   setDetail(null);
                 }}
-                className="rounded-xl border border-gray-200 px-5 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50"
+                className="admin-btn admin-btn--secondary"
               >
                 Tutup
               </button>
             </div>
           </div>
-        </div>
-      )}
-    </div>
+        ) : null}
+      </dialog>
+
+      {/* MODAL KONFIRMASI HAPUS */}
+      <dialog
+        ref={deleteDialogRef}
+        aria-labelledby="admin-facility-delete-title"
+        aria-describedby="admin-facility-delete-description"
+        className="admin-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          setDeleteTarget(null);
+        }}
+        onClose={() => setDeleteTarget(null)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setDeleteTarget(null);
+        }}
+      >
+        {deleteTarget ? (
+          <div className="admin-dialog__card admin-dialog__card--sm">
+            <div className="admin-dialog__header">
+              <div>
+                <h2 id="admin-facility-delete-title">
+                  Hapus fasilitas {deleteTarget.name}?
+                </h2>
+              </div>
+            </div>
+            <div className="admin-dialog__body">
+              <p
+                id="admin-facility-delete-description"
+                className="text-sm leading-6 text-[#263238]"
+              >
+                Penghapusan fasilitas yang masih terhubung dengan pengaduan dapat
+                ditolak oleh sistem. Tindakan ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="admin-dialog__footer">
+              <button
+                ref={cancelDeleteRef}
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="admin-btn admin-btn--secondary"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDeleteFacility()}
+                disabled={deleting}
+                className="admin-btn admin-btn--danger"
+              >
+                {deleting ? "Menghapus fasilitas..." : "Hapus fasilitas"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
+    </>
   );
 }
 
-// KOMPONEN DETAIL
 function DetailInfo({
   icon,
   label,
@@ -1095,52 +1299,12 @@ function DetailInfo({
   value: string;
 }) {
   return (
-    <div className="flex items-start gap-3 rounded-xl border border-gray-200 p-4">
-      <div className="rounded-lg bg-blue-50 p-2 text-blue-600">
+    <div className="admin-detail-cell">
+      <span className="admin-detail-cell__label inline-flex items-center gap-1.5">
         {icon}
-      </div>
-      <div className="min-w-0">
-        <p className="text-xs text-gray-500">{label}</p>
-        <p className="mt-1 break-words text-sm font-semibold text-gray-800">
-          {value}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-// KOMPONEN STATISTIK
-function StatCard({
-  title,
-  value,
-  icon,
-  color,
-}: {
-  title: string;
-  value: number;
-  icon: React.ReactNode;
-  color: "blue" | "green" | "yellow" | "red";
-}) {
-  const colorClasses = {
-    blue: "bg-blue-50 text-blue-600",
-    green: "bg-green-50 text-green-600",
-    yellow: "bg-yellow-50 text-yellow-600",
-    red: "bg-red-50 text-red-600",
-  };
-
-  return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-gray-500">{title}</p>
-          <p className="mt-2 text-3xl font-bold text-gray-800">
-            {value}
-          </p>
-        </div>
-        <div className={`rounded-xl p-3 ${colorClasses[color]}`}>
-          {icon}
-        </div>
-      </div>
+        {label}
+      </span>
+      <span className="admin-detail-cell__value">{value}</span>
     </div>
   );
 }

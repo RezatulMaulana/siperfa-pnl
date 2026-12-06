@@ -1,0 +1,13 @@
+dialog:not([open]) {
+  display: none !important;
+}
+
+.admin-content:focus-visible {
+  outline: 2px solid var(--admin-accent);
+  outline-offset: -2px;
+}
+
+.student-content:focus-visible {
+  outline: 2px solid var(--student-maroon);
+  outline-offset: -2px;
+}

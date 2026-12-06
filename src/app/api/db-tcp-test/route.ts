@@ -3,11 +3,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import net from "node:net";
+import { getSessionUser } from "@/lib/session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(): Promise<Response> {
+  const user = await getSessionUser();
+
+  if (!user || user.role !== "ADMIN") {
+    return NextResponse.json(
+      { ok: false, message: "Akses hanya untuk Admin" },
+      { status: user ? 403 : 401 }
+    );
+  }
+
   return new Promise<Response>((resolve) => {
     const socket = net.createConnection({
       host: "gateway01.ap-northeast-1.prod.aws.tidbcloud.com",

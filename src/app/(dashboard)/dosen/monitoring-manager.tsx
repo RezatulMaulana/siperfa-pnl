@@ -1,35 +1,21 @@
-
 "use client";
 
-import { useMemo, useState } from "react";
-import type { ElementType } from "react";
+import Link from "next/link";
+import { ArrowRight, Eye, RotateCcw, Search, X } from "lucide-react";
+import BeforeAfterComparison from "@/components/before-after-comparison";
+import PaginationControls from "@/components/pagination-controls";
 import {
-  Search,
-  RefreshCw,
-  Eye,
-  X,
-  ClipboardList,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  User,
-  MapPin,
-  CalendarDays,
-  Wrench,
-  MessageSquare,
-  History,
-  Building2,
-  Filter,
-  BarChart3,
-  TrendingUp,
-  PieChart,
-  Users,
-  FileText,
-  UserCheck,
-  UserX,
-} from "lucide-react";
+  resolveBeforeMediaFallback,
+  type ComplaintMediaItem,
+} from "@/lib/complaint-media-types";
+import {
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-type Activity = {
+export type DosenActivity = {
   id: string;
   type: string;
   title: string;
@@ -39,7 +25,7 @@ type Activity = {
   createdAt: string;
 };
 
-type Complaint = {
+export type DosenComplaint = {
   id: string;
   title: string;
   category: string | null;
@@ -49,40 +35,25 @@ type Complaint = {
   status: string;
   response: string | null;
   technicianReport: string | null;
+  photoUrl: string | null;
+  videoUrl: string | null;
   createdAt: string;
   updatedAt: string;
-  reporter: {
-    name: string;
-    email: string;
-  };
-  technician: {
-    id: string;
-    name: string;
-    email: string;
-  } | null;
+  reporter: { name: string; email: string; role?: string } | null;
+  technician: { id: string; name: string; email: string } | null;
   facility: {
     id: string;
     name: string;
     category: string;
     location: string;
   } | null;
-  activities: Activity[];
+  activities: DosenActivity[];
+  beforeMedia?: ComplaintMediaItem[];
+  afterMedia?: ComplaintMediaItem[];
 };
 
 type Props = {
-  complaints: Complaint[];
-};
-
-type TechnicianStat = {
-  id: string;
-  name: string;
-  email: string;
-  total: number;
-  menunggu: number;
-  diproses: number;
-  selesai: number;
-  ditolak: number;
-  laporan: number;
+  complaints: DosenComplaint[];
 };
 
 const statusLabels: Record<string, string> = {
@@ -99,1226 +70,612 @@ const priorityLabels: Record<string, string> = {
   DARURAT: "Darurat",
 };
 
-const statusColors: Record<string, string> = {
-  MENUNGGU: "bg-amber-500",
-  DIPROSES: "bg-blue-500",
-  SELESAI: "bg-green-500",
-  DITOLAK: "bg-red-500",
-};
+const statusFilters = [
+  { value: "SEMUA", label: "Semua" },
+  { value: "MENUNGGU", label: "Menunggu" },
+  { value: "DIPROSES", label: "Diproses" },
+  { value: "SELESAI", label: "Selesai" },
+  { value: "DITOLAK", label: "Ditolak" },
+];
+
+const priorityFilters = [
+  { value: "SEMUA", label: "Semua prioritas" },
+  { value: "RENDAH", label: "Rendah" },
+  { value: "SEDANG", label: "Sedang" },
+  { value: "TINGGI", label: "Tinggi" },
+  { value: "DARURAT", label: "Darurat" },
+];
 
 function formatDate(value: string) {
   const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
 
-  if (Number.isNaN(date.getTime())) {
-    return "-";
-  }
-
-  return date.toLocaleString("id-ID", {
+  return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
-    month: "long",
+    month: "short",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-  });
+    timeZone: "Asia/Jakarta",
+  }).format(date);
 }
 
-function StatusBadge({ status }: { status: string }) {
-  const className =
-    status === "SELESAI"
-      ? "status-selesai"
-      : status === "DIPROSES"
-        ? "status-diproses"
-        : status === "DITOLAK"
-          ? "status-ditolak"
-          : "status-menunggu";
+function statusLabel(status: string) {
+  return statusLabels[status] ?? status;
+}
 
+function priorityLabel(priority: string) {
+  return priorityLabels[priority] ?? priority;
+}
+
+function DosenStatus({ status }: { status: string }) {
   return (
-    <span className={`status ${className}`}>
-      {statusLabels[status] || status}
+    <span className={`dosen-badge dosen-badge--${status.toLowerCase()}`}>
+      {statusLabel(status)}
     </span>
   );
 }
 
-function PriorityBadge({ priority }: { priority: string }) {
-  const className =
-    priority === "DARURAT" || priority === "TINGGI"
-      ? "priority-high"
-      : priority === "SEDANG"
-        ? "priority-medium"
-        : "priority-low";
-
+function DosenPriority({ priority }: { priority: string }) {
+  const value = priority.toUpperCase();
+  let mod = "sedang";
+  if (value === "DARURAT" || value === "TINGGI" || value === "HIGH") {
+    mod = "tinggi";
+  } else if (value === "RENDAH" || value === "LOW") {
+    mod = "rendah";
+  }
   return (
-    <span className={`priority ${className}`}>
-      {priorityLabels[priority] || priority}
+    <span className={`dosen-badge dosen-badge--${mod}`}>
+      {priorityLabel(priority)}
     </span>
-  );
-}
-
-function StatCard({
-  title,
-  value,
-  description,
-  icon: Icon,
-  color,
-}: {
-  title: string;
-  value: number;
-  description: string;
-  icon: ElementType;
-  color: string;
-}) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-medium text-gray-500">{title}</span>
-        <div className={`rounded-lg p-2 ${color}`}>
-          <Icon size={21} />
-        </div>
-      </div>
-
-      <div className="mt-3 text-3xl font-bold text-gray-800">
-        {value}
-      </div>
-
-      <p className="mt-1 text-xs text-gray-500">{description}</p>
-    </div>
   );
 }
 
 export default function MonitoringManager({ complaints }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const handledNotificationRef = useRef<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("SEMUA");
   const [priorityFilter, setPriorityFilter] = useState("SEMUA");
-  const [selected, setSelected] = useState<Complaint | null>(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
+  const [selected, setSelected] = useState<DosenComplaint | null>(null);
+  const [missingComplaint, setMissingComplaint] = useState(false);
+  const [notificationError, setNotificationError] = useState("");
 
-  // ==========================================
-  // STATISTIK PENGADUAN
-  // ==========================================
+  const complaintId = searchParams.get("pengaduan");
+  const notificationId = searchParams.get("notifikasi");
 
-  const total = complaints.length;
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      SEMUA: complaints.length,
+      MENUNGGU: 0,
+      DIPROSES: 0,
+      SELESAI: 0,
+      DITOLAK: 0,
+    };
 
-  const menunggu = complaints.filter(
-    (item) => item.status === "MENUNGGU"
-  ).length;
-
-  const diproses = complaints.filter(
-    (item) => item.status === "DIPROSES"
-  ).length;
-
-  const selesai = complaints.filter(
-    (item) => item.status === "SELESAI"
-  ).length;
-
-  const ditolak = complaints.filter(
-    (item) => item.status === "DITOLAK"
-  ).length;
-
-  const persentaseSelesai =
-    total > 0 ? Math.round((selesai / total) * 100) : 0;
-
-  const statusStats = [
-    { label: "Menunggu", value: menunggu, key: "MENUNGGU" },
-    { label: "Diproses", value: diproses, key: "DIPROSES" },
-    { label: "Selesai", value: selesai, key: "SELESAI" },
-    { label: "Ditolak", value: ditolak, key: "DITOLAK" },
-  ];
-
-  // ==========================================
-  // KATEGORI PENGADUAN
-  // ==========================================
-
-  const categoryStats = useMemo(() => {
-    const groups: Record<string, number> = {};
-
-    complaints.forEach((item) => {
-      const category =
-        item.facility?.category || item.category || "LAINNYA";
-
-      groups[category] = (groups[category] || 0) + 1;
-    });
-
-    return Object.entries(groups)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => b.value - a.value);
-  }, [complaints]);
-
-  // ==========================================
-  // PENGADUAN TERBARU
-  // ==========================================
-
-  const recentComplaints = useMemo(() => {
-    return [...complaints]
-      .sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() -
-          new Date(a.createdAt).getTime()
-      )
-      .slice(0, 5);
-  }, [complaints]);
-
-  // ==========================================
-  // MONITORING PENUGASAN TEKNISI
-  // ==========================================
-
-  const assignedComplaints = complaints.filter(
-    (item) => item.technician !== null
-  ).length;
-
-  const unassignedComplaints = total - assignedComplaints;
-
-  const reportedWork = complaints.filter(
-    (item) => Boolean(item.technicianReport?.trim())
-  ).length;
-
-  const technicianStats = useMemo(() => {
-    const groups: Record<string, TechnicianStat> = {};
-
-    complaints.forEach((item) => {
-      if (!item.technician) return;
-
-      const technician = item.technician;
-
-      if (!groups[technician.id]) {
-        groups[technician.id] = {
-          id: technician.id,
-          name: technician.name,
-          email: technician.email,
-          total: 0,
-          menunggu: 0,
-          diproses: 0,
-          selesai: 0,
-          ditolak: 0,
-          laporan: 0,
-        };
+    for (const item of complaints) {
+      if (item.status in counts) {
+        counts[item.status] += 1;
       }
+    }
 
-      const current = groups[technician.id];
-
-      current.total += 1;
-
-      if (item.status === "MENUNGGU") current.menunggu += 1;
-      if (item.status === "DIPROSES") current.diproses += 1;
-      if (item.status === "SELESAI") current.selesai += 1;
-      if (item.status === "DITOLAK") current.ditolak += 1;
-
-      if (item.technicianReport?.trim()) {
-        current.laporan += 1;
-      }
-    });
-
-    return Object.values(groups).sort(
-      (a, b) => b.total - a.total
-    );
+    return counts;
   }, [complaints]);
 
-  // ==========================================
-  // PENCARIAN DAN FILTER
-  // ==========================================
-
-  const filtered = useMemo(() => {
-    const keyword = search.toLowerCase().trim();
+  const filteredComplaints = useMemo(() => {
+    const keyword = search.trim().toLocaleLowerCase("id-ID");
 
     return complaints.filter((item) => {
+      const matchesStatus =
+        statusFilter === "SEMUA" || item.status === statusFilter;
+      const matchesPriority =
+        priorityFilter === "SEMUA" || item.priority === priorityFilter;
       const matchesSearch =
         !keyword ||
         [
           item.id,
           item.title,
-          item.category || "",
-          item.description,
+          item.category ?? "",
           item.location,
-          item.reporter.name,
-          item.reporter.email,
-          item.technician?.name || "",
-          item.technician?.email || "",
-          item.facility?.name || "",
+          item.facility?.name ?? "",
+          item.reporter?.name ?? "",
         ]
           .join(" ")
-          .toLowerCase()
+          .toLocaleLowerCase("id-ID")
           .includes(keyword);
 
-      const matchesStatus =
-        statusFilter === "SEMUA" ||
-        item.status === statusFilter;
-
-      const matchesPriority =
-        priorityFilter === "SEMUA" ||
-        item.priority === priorityFilter;
-
-      return (
-        matchesSearch &&
-        matchesStatus &&
-        matchesPriority
-      );
+      return matchesStatus && matchesPriority && matchesSearch;
     });
-  }, [complaints, search, statusFilter, priorityFilter]);
+  }, [complaints, priorityFilter, search, statusFilter]);
 
-  const maxStatus = Math.max(
-    ...statusStats.map((item) => item.value),
-    1
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredComplaints.length / pageSize)
+  );
+  const currentPage = Math.min(page, totalPages);
+  const paginatedComplaints = useMemo(
+    () =>
+      filteredComplaints.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+      ),
+    [filteredComplaints, currentPage, pageSize]
   );
 
-  const maxCategory = Math.max(
-    ...categoryStats.map((item) => item.value),
-    1
-  );
+  useEffect(() => {
+    if (!complaintId) {
+      setSelected(null);
+      setMissingComplaint(false);
+      return;
+    }
 
-  // ==========================================
-  // TAMPILAN
-  // ==========================================
+    const complaint = complaints.find((item) => item.id === complaintId);
+    setSelected(complaint ?? null);
+    setMissingComplaint(!complaint);
+  }, [complaintId, complaints]);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (selected && !dialog.open) {
+      dialog.showModal();
+      closeButtonRef.current?.focus();
+    } else if (!selected && dialog.open) {
+      dialog.close();
+    }
+  }, [selected]);
+
+  useEffect(() => {
+    if (
+      !selected ||
+      !notificationId ||
+      handledNotificationRef.current === notificationId
+    ) {
+      return;
+    }
+
+    const selectedComplaint = selected;
+    handledNotificationRef.current = notificationId;
+    let active = true;
+
+    async function markNotificationRead() {
+      try {
+        const response = await fetch("/api/notifikasi", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ notificationId }),
+        });
+
+        if (!response.ok) {
+          throw new Error("Notifikasi belum dapat ditandai sudah dibaca.");
+        }
+
+        if (active) {
+          const params = new URLSearchParams({
+            pengaduan: selectedComplaint.id,
+          });
+          router.replace(`${pathname}?${params.toString()}`, {
+            scroll: false,
+          });
+        }
+      } catch (error) {
+        console.error("Gagal menandai notifikasi dosen:", error);
+        if (active) {
+          setNotificationError(
+            "Detail terbuka, tetapi notifikasi belum dapat ditandai sudah dibaca."
+          );
+        }
+      }
+    }
+
+    void markNotificationRead();
+
+    return () => {
+      active = false;
+    };
+  }, [notificationId, pathname, router, selected]);
+
+  function openComplaint(item: DosenComplaint) {
+    const params = new URLSearchParams({ pengaduan: item.id });
+    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+  }
+
+  function closeDetail() {
+    setSelected(null);
+    setNotificationError("");
+    router.replace(pathname, { scroll: false });
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setStatusFilter("SEMUA");
+    setPriorityFilter("SEMUA");
+    setPage(1);
+  }
+
+  const hasActiveFilter =
+    Boolean(search.trim()) ||
+    statusFilter !== "SEMUA" ||
+    priorityFilter !== "SEMUA";
 
   return (
-    <div className="space-y-6">
-
-      {/* HEADER */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-gray-800">
-            Monitoring Pengaduan
-          </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            Pantau perkembangan pengaduan dan perbaikan fasilitas kampus.
+    <div className="dosen-overview">
+      <header className="dosen-page-heading">
+        <div className="dosen-page-heading__copy">
+          <nav className="dosen-breadcrumb" aria-label="Breadcrumb">
+            <ol>
+              <li>
+                <Link href="/dosen">Ringkasan</Link>
+              </li>
+              <li aria-current="page">Monitoring pengaduan</li>
+            </ol>
+          </nav>
+          <p className="dosen-eyebrow">Daftar yang dapat dipantau</p>
+          <h1>Monitoring pengaduan</h1>
+          <p className="dosen-page-heading__desc">
+            Cari laporan dan buka detail perkembangan yang tercatat. Halaman ini
+            bersifat pemantauan dan tidak mengubah status maupun tanggapan.
           </p>
         </div>
+      </header>
 
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2.5 text-sm font-medium text-gray-600 shadow-sm hover:bg-gray-50"
-        >
-          <RefreshCw size={16} />
-          Perbarui Data
-        </button>
-      </div>
-
-      {/* ====================================== */}
-      {/* STATISTIK UTAMA */}
-      {/* ====================================== */}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard
-          title="Total Pengaduan"
-          value={total}
-          description="Seluruh laporan masuk"
-          icon={ClipboardList}
-          color="bg-blue-50 text-blue-600"
-        />
-
-        <StatCard
-          title="Menunggu"
-          value={menunggu}
-          description="Belum mulai ditangani"
-          icon={Clock}
-          color="bg-amber-50 text-amber-600"
-        />
-
-        <StatCard
-          title="Diproses"
-          value={diproses}
-          description="Sedang dalam perbaikan"
-          icon={Wrench}
-          color="bg-sky-50 text-sky-600"
-        />
-
-        <StatCard
-          title="Selesai"
-          value={selesai}
-          description="Pengaduan telah diselesaikan"
-          icon={CheckCircle2}
-          color="bg-green-50 text-green-600"
-        />
-
-        <StatCard
-          title="Ditolak"
-          value={ditolak}
-          description="Pengaduan tidak diterima"
-          icon={AlertTriangle}
-          color="bg-red-50 text-red-600"
-        />
-      </div>
-
-      {/* ====================================== */}
-      {/* GRAFIK */}
-      {/* ====================================== */}
-
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-
-        {/* GRAFIK STATUS */}
-        <div className="rounded-xl border bg-white p-5 shadow-sm">
-          <div className="mb-6 flex items-center gap-3">
-            <div className="rounded-lg bg-blue-50 p-2.5 text-blue-600">
-              <BarChart3 size={21} />
-            </div>
-
-            <div>
-              <h2 className="font-bold text-gray-800">
-                Pengaduan Berdasarkan Status
-              </h2>
-              <p className="text-xs text-gray-500">
-                Distribusi seluruh pengaduan
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-5">
-            {statusStats.map((item) => (
-              <div key={item.key}>
-                <div className="mb-2 flex items-center justify-between text-sm">
-                  <span className="font-medium text-gray-600">
-                    {item.label}
-                  </span>
-
-                  <span className="font-bold text-gray-800">
-                    {item.value} pengaduan
-                  </span>
-                </div>
-
-                <div className="h-3 overflow-hidden rounded-full bg-gray-100">
-                  <div
-                    className={`h-full rounded-full transition-all duration-500 ${statusColors[item.key]}`}
-                    style={{
-                      width: `${(item.value / maxStatus) * 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-6 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
-            Total data yang dianalisis: {total} pengaduan.
-          </div>
-        </div>
-
-        {/* GRAFIK KATEGORI */}
-        <div className="rounded-xl border bg-white p-5 shadow-sm">
-          <div className="mb-6 flex items-center gap-3">
-            <div className="rounded-lg bg-purple-50 p-2.5 text-purple-600">
-              <PieChart size={21} />
-            </div>
-
-            <div>
-              <h2 className="font-bold text-gray-800">
-                Pengaduan Berdasarkan Kategori
-              </h2>
-              <p className="text-xs text-gray-500">
-                Kategori fasilitas yang dilaporkan
-              </p>
-            </div>
-          </div>
-
-          {categoryStats.length > 0 ? (
-            <div className="space-y-5">
-              {categoryStats.map((item) => (
-                <div key={item.name}>
-                  <div className="mb-2 flex items-center justify-between gap-3 text-sm">
-                    <span className="truncate font-medium text-gray-600">
-                      {item.name.replace(/_/g, " ")}
-                    </span>
-
-                    <span className="shrink-0 font-bold text-gray-800">
-                      {item.value} laporan
-                    </span>
-                  </div>
-
-                  <div className="h-3 overflow-hidden rounded-full bg-gray-100">
-                    <div
-                      className="h-full rounded-full bg-purple-500 transition-all duration-500"
-                      style={{
-                        width: `${(item.value / maxCategory) * 100}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="rounded-lg bg-gray-50 py-10 text-center text-sm text-gray-500">
-              Belum ada data kategori pengaduan.
-            </div>
-          )}
-
-          <div className="mt-6 rounded-lg bg-gray-50 p-3 text-xs text-gray-500">
-            Kategori diambil dari data fasilitas atau kategori pengaduan.
-          </div>
-        </div>
-      </div>
-
-      {/* ====================================== */}
-      {/* PERSENTASE PENYELESAIAN */}
-      {/* ====================================== */}
-
-      <div className="rounded-xl border bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-green-50 p-2.5 text-green-600">
-              <TrendingUp size={22} />
-            </div>
-
-            <div>
-              <h2 className="font-bold text-gray-800">
-                Tingkat Penyelesaian Pengaduan
-              </h2>
-              <p className="text-sm text-gray-500">
-                Persentase laporan dengan status selesai
-              </p>
-            </div>
-          </div>
-
-          <div className="text-right">
-            <div className="text-3xl font-bold text-green-600">
-              {persentaseSelesai}%
-            </div>
-
-            <p className="text-xs text-gray-500">
-              {selesai} dari {total} pengaduan
-            </p>
-          </div>
-        </div>
-
-        <div className="mt-5 h-4 overflow-hidden rounded-full bg-gray-100">
-          <div
-            className="h-full rounded-full bg-green-500 transition-all duration-700"
-            style={{ width: `${persentaseSelesai}%` }}
-          />
-        </div>
-
-        <p className="mt-3 text-xs text-gray-500">
-          {total === 0
-            ? "Belum terdapat pengaduan untuk dihitung."
-            : `${total - selesai} pengaduan lainnya belum berstatus selesai.`}
-        </p>
-      </div>
-
-      {/* ====================================== */}
-      {/* PENGADUAN TERBARU */}
-      {/* ====================================== */}
-
-      <div className="rounded-xl border bg-white p-5 shadow-sm">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="rounded-lg bg-indigo-50 p-2.5 text-indigo-600">
-            <Clock size={21} />
-          </div>
-
+      <section
+        className="dosen-panel"
+        aria-labelledby="dosen-monitoring-list-title"
+      >
+        <div className="dosen-panel__head">
           <div>
-            <h2 className="font-bold text-gray-800">
-              Pengaduan Terbaru
-            </h2>
-            <p className="text-xs text-gray-500">
-              Lima pengaduan terakhir yang masuk
+            <h2 id="dosen-monitoring-list-title">Daftar pengaduan</h2>
+            <p className="dosen-panel__sub">
+              Informasi mengikuti data yang dikembalikan endpoint monitoring
+              untuk role DOSEN.
             </p>
           </div>
+          <span className="dosen-badge dosen-badge--info">
+            {complaints.length} laporan
+          </span>
         </div>
 
-        {recentComplaints.length > 0 ? (
-          <div className="divide-y">
-            {recentComplaints.map((item) => (
-              <div
-                key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-4 first:pt-0 last:pb-0"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-gray-800">
-                    {item.title}
-                  </p>
+        <div className="dosen-toolbar">
+          <div className="dosen-search-box">
+            <Search size={16} aria-hidden="true" />
+            <label htmlFor="dosen-complaint-search" className="dosen-visually-hidden">
+              Cari pengaduan berdasarkan judul, kategori, lokasi, atau pelapor
+            </label>
+            <input
+              id="dosen-complaint-search"
+              type="search"
+              className="dosen-input"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder="Cari judul, kategori, lokasi, pelapor..."
+              autoComplete="off"
+            />
+          </div>
 
-                  <p className="mt-1 text-xs text-gray-500">
-                    {item.reporter.name} · {item.location}
-                  </p>
-
-                  <p className="mt-1 text-xs text-gray-400">
-                    {new Date(item.createdAt).toLocaleDateString("id-ID")}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <StatusBadge status={item.status} />
-
-                  <button
-                    type="button"
-                    onClick={() => setSelected(item)}
-                    className="rounded-lg border px-3 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50"
-                  >
-                    Detail
-                  </button>
-                </div>
-              </div>
+          <label htmlFor="dosen-priority-filter" className="dosen-visually-hidden">
+            Filter berdasarkan prioritas
+          </label>
+          <select
+            id="dosen-priority-filter"
+            className="dosen-select dosen-select--auto"
+            value={priorityFilter}
+            onChange={(event) => {
+              setPriorityFilter(event.target.value);
+              setPage(1);
+            }}
+          >
+            {priorityFilters.map(({ value, label }) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
             ))}
+          </select>
+
+          {hasActiveFilter ? (
+            <button
+              type="button"
+              className="dosen-action dosen-action--secondary"
+              onClick={clearFilters}
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              Reset
+            </button>
+          ) : null}
+        </div>
+
+        <div
+          className="dosen-filter-pills"
+          role="group"
+          aria-label="Filter status"
+        >
+          {statusFilters.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              className="dosen-filter-pill"
+              aria-pressed={statusFilter === value}
+              onClick={() => {
+                setStatusFilter(value);
+                setPage(1);
+              }}
+            >
+              {label}
+              <span>{statusCounts[value] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+
+        {missingComplaint ? (
+          <p className="dosen-alert dosen-alert--error mb-4" role="alert">
+            Detail pengaduan tidak ditemukan pada data yang tersedia untuk akun
+            DOSEN.
+          </p>
+        ) : null}
+        {notificationError ? (
+          <p className="dosen-alert dosen-alert--error mb-4" role="alert">
+            {notificationError}
+          </p>
+        ) : null}
+
+        {complaints.length === 0 ? (
+          <p className="dosen-empty">
+            Belum ada pengaduan yang tersedia untuk dipantau.
+          </p>
+        ) : filteredComplaints.length === 0 ? (
+          <div className="dosen-empty">
+            <p className="m-0">
+              Tidak ada pengaduan yang cocok dengan pencarian dan filter ini.
+            </p>
+            <button
+              type="button"
+              className="dosen-action dosen-action--secondary dosen-action--sm mt-3"
+              onClick={clearFilters}
+            >
+              Hapus pencarian dan filter
+            </button>
           </div>
         ) : (
-          <p className="py-8 text-center text-sm text-gray-500">
-            Belum ada pengaduan terbaru.
-          </p>
-        )}
-      </div>
-
-      {/* ====================================== */}
-      {/* MONITORING PERBAIKAN TEKNISI */}
-      {/* ====================================== */}
-
-      <section className="space-y-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <Wrench size={21} className="text-blue-600" />
-            <h2 className="text-lg font-bold text-gray-800">
-              Monitoring Perbaikan Teknisi
-            </h2>
-          </div>
-
-          <p className="mt-1 text-sm text-gray-500">
-            Rekap penugasan dan perkembangan pekerjaan teknisi kampus.
-          </p>
-        </div>
-
-        {/* KARTU STATISTIK TEKNISI */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
-          <StatCard
-            title="Sudah Ditugaskan"
-            value={assignedComplaints}
-            description="Pengaduan memiliki teknisi"
-            icon={UserCheck}
-            color="bg-blue-50 text-blue-600"
-          />
-
-          <StatCard
-            title="Belum Ditugaskan"
-            value={unassignedComplaints}
-            description="Belum memiliki teknisi"
-            icon={UserX}
-            color="bg-amber-50 text-amber-600"
-          />
-
-          <StatCard
-            title="Sedang Dikerjakan"
-            value={diproses}
-            description="Pengaduan berstatus diproses"
-            icon={RefreshCw}
-            color="bg-sky-50 text-sky-600"
-          />
-
-          <StatCard
-            title="Laporan Teknisi"
-            value={reportedWork}
-            description="Laporan pengerjaan telah diisi"
-            icon={FileText}
-            color="bg-green-50 text-green-600"
-          />
-        </div>
-
-        {/* REKAP PEKERJAAN TEKNISI */}
-        <div className="overflow-hidden rounded-xl border bg-white shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
-            <div>
-              <h3 className="font-bold text-gray-800">
-                Rekap Pekerjaan Per Teknisi
-              </h3>
-
-              <p className="mt-1 text-xs text-gray-500">
-                Jumlah penugasan dan laporan pengerjaan setiap teknisi.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 rounded-lg bg-blue-50 px-3 py-2 text-xs font-medium text-blue-700">
-              <Users size={15} />
-              {technicianStats.length} teknisi
-            </div>
-          </div>
-
-          {technicianStats.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[850px] text-left text-sm">
-                <thead className="bg-gray-50 text-xs uppercase text-gray-500">
-                  <tr>
-                    <th className="px-5 py-3">Teknisi</th>
-                    <th className="px-5 py-3 text-center">Total Tugas</th>
-                    <th className="px-5 py-3 text-center">Menunggu</th>
-                    <th className="px-5 py-3 text-center">Diproses</th>
-                    <th className="px-5 py-3 text-center">Selesai</th>
-                    <th className="px-5 py-3 text-center">Laporan</th>
-                  </tr>
-                </thead>
-
-                <tbody className="divide-y">
-                  {technicianStats.map((technician) => (
-                    <tr
-                      key={technician.id}
-                      className="transition hover:bg-gray-50"
-                    >
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-                            <User size={19} />
-                          </div>
-
-                          <div>
-                            <p className="font-semibold text-gray-800">
-                              {technician.name}
-                            </p>
-
-                            <p className="text-xs text-gray-500">
-                              {technician.email}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="px-5 py-4 text-center font-bold text-gray-800">
-                        {technician.total}
-                      </td>
-
-                      <td className="px-5 py-4 text-center">
-                        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
-                          {technician.menunggu}
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4 text-center">
-                        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
-                          {technician.diproses}
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4 text-center">
-                        <span className="rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
-                          {technician.selesai}
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4 text-center">
-                        <span className="rounded-full bg-purple-50 px-3 py-1 text-xs font-semibold text-purple-700">
-                          {technician.laporan}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="px-5 py-12 text-center">
-              <Wrench
-                className="mx-auto mb-3 text-gray-300"
-                size={36}
-              />
-
-              <p className="font-semibold text-gray-600">
-                Belum ada teknisi yang ditugaskan.
-              </p>
-
-              <p className="mt-1 text-xs text-gray-400">
-                Rekap akan muncul setelah Admin memberikan penugasan.
-              </p>
-            </div>
-          )}
-
-          <div className="border-t bg-gray-50 px-5 py-3">
-            <p className="text-xs text-gray-500">
-              Data rekap dihitung dari pengaduan yang memiliki teknisi.
-              Dosen hanya memiliki akses pemantauan.
-            </p>
-          </div>
-        </div>
-
-        {/* DAFTAR PENGADUAN DAN TEKNISI */}
-        <div className="overflow-hidden rounded-xl border bg-white shadow-sm">
-          <div className="border-b px-5 py-4">
-            <h3 className="font-bold text-gray-800">
-              Daftar Penanganan Pengaduan
-            </h3>
-
-            <p className="mt-1 text-xs text-gray-500">
-              Lihat teknisi yang menangani setiap pengaduan.
-            </p>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[850px] text-left text-sm">
-              <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+          <div
+            className="dosen-table-scroll"
+            role="region"
+            aria-label="Daftar pengaduan, geser ke samping untuk melihat seluruh kolom"
+            tabIndex={0}
+          >
+            <table className="dosen-table">
+              <caption className="dosen-visually-hidden">
+                Daftar pengaduan yang sesuai dengan pencarian dan filter.
+              </caption>
+              <thead>
                 <tr>
-                  <th className="px-5 py-3">Pengaduan</th>
-                  <th className="px-5 py-3">Teknisi</th>
-                  <th className="px-5 py-3">Status</th>
-                  <th className="px-5 py-3">Laporan</th>
-                  <th className="px-5 py-3 text-center">Detail</th>
+                  <th scope="col">Tanggal</th>
+                  <th scope="col">Pengaduan</th>
+                  <th scope="col">Pelapor</th>
+                  <th scope="col">Lokasi</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Prioritas</th>
+                  <th scope="col">Detail</th>
                 </tr>
               </thead>
-
-              <tbody className="divide-y">
-                {complaints
-                  .filter((item) => item.technician !== null)
-                  .map((item) => (
-                    <tr
-                      key={item.id}
-                      className="transition hover:bg-gray-50"
-                    >
-                      <td className="px-5 py-4">
-                        <p className="font-semibold text-gray-800">
-                          {item.title}
-                        </p>
-
-                        <p className="mt-1 text-xs text-gray-500">
-                          {item.location}
-                        </p>
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <p className="font-medium text-gray-700">
-                          {item.technician?.name}
-                        </p>
-
-                        <p className="text-xs text-gray-500">
-                          {item.technician?.email}
-                        </p>
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <StatusBadge status={item.status} />
-                      </td>
-
-                      <td className="px-5 py-4">
-                        {item.technicianReport?.trim() ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-green-50 px-3 py-1 text-xs font-medium text-green-700">
-                            <CheckCircle2 size={13} />
-                            Sudah diisi
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-700">
-                            <Clock size={13} />
-                            Belum diisi
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="px-5 py-4 text-center">
-                        <button
-                          type="button"
-                          onClick={() => setSelected(item)}
-                          className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50"
-                        >
-                          <Eye size={14} />
-                          Detail
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-
-                {assignedComplaints === 0 && (
-                  <tr>
-                    <td
-                      colSpan={5}
-                      className="px-5 py-10 text-center text-sm text-gray-500"
-                    >
-                      Belum ada pengaduan yang ditugaskan kepada teknisi.
+              <tbody>
+                {paginatedComplaints.map((item) => (
+                  <tr key={item.id}>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <time dateTime={item.createdAt}>
+                        {formatDate(item.createdAt)}
+                      </time>
+                    </td>
+                    <td>
+                      <div className="dosen-table__title">{item.title}</div>
+                      <div className="dosen-table__sub">
+                        {item.category || "Kategori tidak dicantumkan"}
+                      </div>
+                    </td>
+                    <td>{item.reporter?.name || "Informasi tidak tersedia"}</td>
+                    <td>{item.facility?.location || item.location || "-"}</td>
+                    <td>
+                      <DosenStatus status={item.status} />
+                    </td>
+                    <td>
+                      <DosenPriority priority={item.priority} />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="dosen-action dosen-action--navy dosen-action--sm"
+                        onClick={() => openComplaint(item)}
+                        aria-label={`Lihat detail pengaduan: ${item.title}`}
+                      >
+                        <Eye size={14} aria-hidden="true" />
+                        Detail
+                      </button>
                     </td>
                   </tr>
-                )}
+                ))}
               </tbody>
             </table>
           </div>
+        )}
+
+        <p className="dosen-result-count" role="status" aria-live="polite">
+          Menampilkan {filteredComplaints.length} dari {complaints.length}{" "}
+          pengaduan.
+        </p>
+
+        <div className="dosen-pagination">
+          <PaginationControls
+            currentPage={currentPage}
+            totalItems={filteredComplaints.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            itemLabel="pengaduan"
+          />
         </div>
       </section>
 
-      {/* ====================================== */}
-      {/* DAFTAR MONITORING PENGADUAN */}
-      {/* ====================================== */}
-
-      <div className="rounded-xl border bg-white p-5 shadow-sm">
-        <div className="mb-5">
-          <h2 className="text-lg font-bold text-gray-800">
-            Daftar Monitoring Pengaduan
-          </h2>
-
-          <p className="mt-1 text-sm text-gray-500">
-            Data pengaduan mahasiswa dari database SIPERFA-PNL.
-          </p>
-        </div>
-
-        {/* FILTER */}
-        <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-3">
-          <div className="relative">
-            <Search
-              size={17}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cari judul, lokasi, pelapor, teknisi..."
-              className="w-full rounded-lg border py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500"
-            />
-          </div>
-
-          <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
-            className="rounded-lg border px-3 py-2.5 text-sm outline-none focus:border-blue-500"
-          >
-            <option value="SEMUA">Semua Status</option>
-            <option value="MENUNGGU">Menunggu</option>
-            <option value="DIPROSES">Diproses</option>
-            <option value="SELESAI">Selesai</option>
-            <option value="DITOLAK">Ditolak</option>
-          </select>
-
-          <select
-            value={priorityFilter}
-            onChange={(event) => setPriorityFilter(event.target.value)}
-            className="rounded-lg border px-3 py-2.5 text-sm outline-none focus:border-blue-500"
-          >
-            <option value="SEMUA">Semua Prioritas</option>
-            <option value="RENDAH">Rendah</option>
-            <option value="SEDANG">Sedang</option>
-            <option value="TINGGI">Tinggi</option>
-            <option value="DARURAT">Darurat</option>
-          </select>
-        </div>
-
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-gray-500">
-          <span className="flex items-center gap-2">
-            <Filter size={15} />
-            Hasil pencarian: {filtered.length} pengaduan
-          </span>
-
-          <span>{ditolak} pengaduan ditolak</span>
-        </div>
-
-        {/* TABEL PENGADUAN */}
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-left text-sm">
-            <thead>
-              <tr className="border-b bg-gray-50 text-xs uppercase text-gray-500">
-                <th className="px-4 py-3">Pengaduan</th>
-                <th className="px-4 py-3">Pelapor</th>
-                <th className="px-4 py-3">Lokasi</th>
-                <th className="px-4 py-3">Prioritas</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Tanggal</th>
-                <th className="px-4 py-3 text-center">Detail</th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y">
-              {filtered.map((item) => (
-                <tr key={item.id} className="hover:bg-gray-50">
-                  <td className="px-4 py-4">
-                    <div className="font-semibold text-gray-800">
-                      {item.title}
-                    </div>
-
-                    <div className="mt-1 text-xs text-gray-500">
-                      {item.category || "Tidak dikategorikan"}
-                    </div>
-                  </td>
-
-                  <td className="px-4 py-4">
-                    <div className="font-medium text-gray-700">
-                      {item.reporter.name}
-                    </div>
-
-                    <div className="text-xs text-gray-500">
-                      {item.reporter.email}
-                    </div>
-                  </td>
-
-                  <td className="px-4 py-4 text-gray-600">
-                    {item.location}
-                  </td>
-
-                  <td className="px-4 py-4">
-                    <PriorityBadge priority={item.priority} />
-                  </td>
-
-                  <td className="px-4 py-4">
-                    <StatusBadge status={item.status} />
-                  </td>
-
-                  <td className="px-4 py-4 text-xs text-gray-500">
-                    {new Date(item.createdAt).toLocaleDateString("id-ID")}
-                  </td>
-
-                  <td className="px-4 py-4 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setSelected(item)}
-                      className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-medium text-blue-600 hover:bg-blue-50"
-                    >
-                      <Eye size={14} />
-                      Detail
-                    </button>
-                  </td>
-                </tr>
-              ))}
-
-              {filtered.length === 0 && (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-12 text-center text-gray-500"
-                  >
-                    Tidak ada pengaduan yang sesuai dengan pencarian.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* ====================================== */}
-      {/* MODAL DETAIL PENGADUAN */}
-      {/* ====================================== */}
-
-      {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4">
-          <div className="my-6 max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white shadow-xl">
-
-            {/* HEADER MODAL */}
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b bg-white px-6 py-4">
+      <dialog
+        className="dosen-detail-dialog"
+        ref={dialogRef}
+        aria-labelledby="dosen-detail-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          closeDetail();
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) closeDetail();
+        }}
+      >
+        {selected ? (
+          <div className="dosen-detail-dialog__content">
+            <header className="dosen-detail-dialog__header">
               <div>
-                <h2 className="text-lg font-bold text-gray-800">
-                  Detail Pengaduan
-                </h2>
-
-                <p className="text-xs text-gray-500">
-                  Informasi dan perkembangan penanganan.
+                <p className="dosen-eyebrow">
+                  Detail pengaduan · #{selected.id.slice(0, 8).toUpperCase()}
                 </p>
+                <h2 id="dosen-detail-title">{selected.title}</h2>
               </div>
-
               <button
+                ref={closeButtonRef}
+                className="dosen-icon-button"
                 type="button"
-                onClick={() => setSelected(null)}
-                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+                aria-label="Tutup detail pengaduan"
+                onClick={closeDetail}
               >
-                <X size={20} />
+                <X size={18} aria-hidden="true" />
               </button>
+            </header>
+
+            <div className="dosen-detail-dialog__status">
+              <DosenStatus status={selected.status} />
+              <DosenPriority priority={selected.priority} />
             </div>
 
-            <div className="space-y-5 p-6">
-
-              {/* JUDUL DAN STATUS */}
+            <dl className="dosen-detail-facts">
               <div>
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <StatusBadge status={selected.status} />
-                  <PriorityBadge priority={selected.priority} />
-                </div>
-
-                <h3 className="text-xl font-bold text-gray-800">
-                  {selected.title}
-                </h3>
-
-                <p className="mt-1 text-sm text-gray-500">
-                  {selected.category || "Tidak dikategorikan"}
-                </p>
+                <dt>Pelapor</dt>
+                <dd>{selected.reporter?.name || "Informasi tidak tersedia"}</dd>
               </div>
-
-              {/* INFORMASI UTAMA */}
-              <div className="grid gap-4 sm:grid-cols-2">
-
-                <div className="rounded-xl bg-gray-50 p-4">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700">
-                    <User size={16} />
-                    Informasi Pelapor
-                  </div>
-
-                  <p className="text-sm text-gray-700">
-                    {selected.reporter.name}
-                  </p>
-
-                  <p className="text-xs text-gray-500">
-                    {selected.reporter.email}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-gray-50 p-4">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700">
-                    <MapPin size={16} />
-                    Lokasi Pengaduan
-                  </div>
-
-                  <p className="text-sm text-gray-700">
-                    {selected.location}
-                  </p>
-
-                  {selected.facility && (
-                    <p className="mt-1 text-xs text-gray-500">
-                      Fasilitas: {selected.facility.name}
-                    </p>
-                  )}
-                </div>
-
-                <div className="rounded-xl bg-gray-50 p-4">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700">
-                    <CalendarDays size={16} />
-                    Waktu Pengaduan
-                  </div>
-
-                  <p className="text-sm text-gray-700">
+              <div>
+                <dt>Lokasi</dt>
+                <dd>{selected.facility?.location || selected.location || "-"}</dd>
+              </div>
+              <div>
+                <dt>Kategori</dt>
+                <dd>
+                  {selected.facility?.category ||
+                    selected.category ||
+                    "Tidak dicantumkan"}
+                </dd>
+              </div>
+              <div>
+                <dt>Fasilitas</dt>
+                <dd>{selected.facility?.name || "Tidak terhubung ke fasilitas"}</dd>
+              </div>
+              <div>
+                <dt>Dibuat</dt>
+                <dd>
+                  <time dateTime={selected.createdAt}>
                     {formatDate(selected.createdAt)}
-                  </p>
-                </div>
-
-                <div className="rounded-xl bg-gray-50 p-4">
-                  <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-gray-700">
-                    <Building2 size={16} />
-                    Fasilitas
-                  </div>
-
-                  <p className="text-sm text-gray-700">
-                    {selected.facility?.name ||
-                      "Belum terhubung ke data fasilitas"}
-                  </p>
-
-                  <p className="text-xs text-gray-500">
-                    {selected.facility?.category ||
-                      selected.category ||
-                      "Tidak dikategorikan"}
-                  </p>
-                </div>
+                  </time>
+                </dd>
               </div>
+              <div>
+                <dt>Diperbarui</dt>
+                <dd>
+                  <time dateTime={selected.updatedAt}>
+                    {formatDate(selected.updatedAt)}
+                  </time>
+                </dd>
+              </div>
+            </dl>
 
-              {/* DESKRIPSI */}
-              <section>
-                <h4 className="mb-2 font-semibold text-gray-800">
-                  Deskripsi Pengaduan
-                </h4>
+            <section className="dosen-detail-section">
+              <h3>Deskripsi pengaduan</h3>
+              <p>{selected.description}</p>
+            </section>
 
-                <div className="rounded-xl border p-4 text-sm leading-6 text-gray-700">
-                  {selected.description}
-                </div>
-              </section>
+            <section className="dosen-detail-section">
+              <h3>Dokumentasi sebelum dan sesudah perbaikan</h3>
+              <BeforeAfterComparison
+                complaintTitle={selected.title}
+                beforeMedia={resolveBeforeMediaFallback(selected)}
+                afterMedia={selected.afterMedia ?? []}
+                complaintCreatedAt={selected.createdAt}
+                reporterName={selected.reporter?.name}
+                reporterRole={selected.reporter?.role ?? null}
+                technicianName={selected.technician?.name}
+              />
+            </section>
 
-              {/* INFORMASI TEKNISI */}
-              <section>
-                <h4 className="mb-2 flex items-center gap-2 font-semibold text-gray-800">
-                  <Wrench size={17} />
-                  Teknisi yang Ditugaskan
-                </h4>
+            <section className="dosen-detail-section">
+              <h3>Tanggapan admin</h3>
+              <p>
+                {selected.response || "Belum ada tanggapan yang tercatat."}
+              </p>
+            </section>
 
-                <div className="rounded-xl border p-4 text-sm text-gray-700">
-                  {selected.technician ? (
-                    <>
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-600">
-                          <User size={19} />
-                        </div>
+            <section className="dosen-detail-section">
+              <h3>Laporan pengerjaan teknisi</h3>
+              <p>
+                {selected.technicianReport ||
+                  "Belum ada laporan pengerjaan yang tercatat."}
+              </p>
+            </section>
 
-                        <div>
-                          <p className="font-semibold">
-                            {selected.technician.name}
-                          </p>
-
-                          <p className="text-xs text-gray-500">
-                            {selected.technician.email}
-                          </p>
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <p className="text-gray-500">
-                      Belum ada teknisi yang ditugaskan.
-                    </p>
-                  )}
-                </div>
-              </section>
-
-              {/* TANGGAPAN ADMIN */}
-              <section>
-                <h4 className="mb-2 flex items-center gap-2 font-semibold text-gray-800">
-                  <MessageSquare size={17} />
-                  Tanggapan Admin
-                </h4>
-
-                <div className="rounded-xl border p-4 text-sm leading-6 text-gray-700">
-                  {selected.response ||
-                    "Belum ada tanggapan dari Admin."}
-                </div>
-              </section>
-
-              {/* LAPORAN TEKNISI */}
-              <section>
-                <h4 className="mb-2 flex items-center gap-2 font-semibold text-gray-800">
-                  <FileText size={17} />
-                  Laporan Pengerjaan Teknisi
-                </h4>
-
-                <div className="rounded-xl border p-4 text-sm leading-6 text-gray-700">
-                  {selected.technicianReport?.trim() ||
-                    "Belum ada laporan pengerjaan dari teknisi."}
-                </div>
-              </section>
-
-              {/* RIWAYAT AKTIVITAS */}
-              <section>
-                <h4 className="mb-3 flex items-center gap-2 font-semibold text-gray-800">
-                  <History size={17} />
-                  Riwayat Aktivitas
-                </h4>
-
-                {selected.activities.length > 0 ? (
-                  <div className="space-y-3">
-                    {selected.activities.map((activity) => (
-                      <div
-                        key={activity.id}
-                        className="rounded-xl border p-4"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm font-semibold text-gray-800">
-                            {activity.title}
-                          </p>
-
-                          <span className="text-xs text-gray-400">
+            <section className="dosen-detail-section">
+              <h3>Riwayat aktivitas</h3>
+              {selected.activities.length > 0 ? (
+                <ol className="dosen-timeline">
+                  {selected.activities.map((activity) => (
+                    <li key={activity.id}>
+                      <div className="dosen-timeline__main">
+                        <div className="dosen-timeline__heading">
+                          <strong>{activity.title}</strong>
+                          <time dateTime={activity.createdAt}>
                             {formatDate(activity.createdAt)}
-                          </span>
+                          </time>
                         </div>
-
-                        <p className="mt-1 text-sm text-gray-600">
-                          {activity.description}
-                        </p>
-
-                        <p className="mt-2 text-xs text-gray-500">
-                          Oleh {activity.actorName} ({activity.actorRole})
-                        </p>
+                        <p>{activity.description}</p>
+                        <span>
+                          {activity.actorName} · {activity.actorRole}
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border p-4 text-sm text-gray-500">
-                    Belum ada riwayat aktivitas.
-                  </div>
-                )}
-              </section>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p>Belum ada riwayat aktivitas yang tercatat.</p>
+              )}
+            </section>
 
-              {/* INFORMASI HAK AKSES */}
-              <div className="flex items-start gap-2 rounded-xl bg-blue-50 p-4 text-sm text-blue-700">
-                <AlertTriangle
-                  size={18}
-                  className="mt-0.5 shrink-0"
-                />
+            <aside className="dosen-readonly-note">
+              Halaman ini hanya untuk pemantauan. API tidak mengizinkan role
+              DOSEN memperbarui status atau tanggapan pengaduan.
+            </aside>
 
-                <p>
-                  Halaman ini hanya untuk pemantauan. Dosen tidak dapat
-                  mengubah pengaduan, penugasan teknisi, status perbaikan,
-                  maupun laporan pengerjaan. Perubahan tetap dilakukan
-                  oleh Admin atau Teknisi sesuai hak akses.
-                </p>
-              </div>
-            </div>
-
-            {/* FOOTER MODAL */}
-            <div className="flex justify-end border-t px-6 py-4">
+            <footer className="dosen-detail-dialog__footer">
               <button
+                className="dosen-action dosen-action--secondary"
                 type="button"
-                onClick={() => setSelected(null)}
-                className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+                onClick={closeDetail}
               >
-                Tutup Detail
+                Tutup detail
+                <ArrowRight size={14} aria-hidden="true" />
               </button>
-            </div>
+            </footer>
           </div>
-        </div>
-      )}
+        ) : null}
+      </dialog>
     </div>
   );
 }
