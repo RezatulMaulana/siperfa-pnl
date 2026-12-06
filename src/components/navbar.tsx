@@ -48,41 +48,63 @@ export default function Navbar({
   const [loading, setLoading] = useState(false);
 
   // Mengambil data notifikasi dari database
-  const fetchNotifications = useCallback(async () => {
-    if (role !== "mahasiswa") return;
+  const fetchNotifications = useCallback(
+    async (signal?: AbortSignal) => {
+      if (role !== "mahasiswa") return;
 
-    try {
-      const response = await fetch("/api/notifikasi", {
-        cache: "no-store",
-      });
+      try {
+        const response = await fetch("/api/notifikasi?limit=20", {
+          cache: "no-store",
+          signal,
+        });
 
-      if (!response.ok) return;
+        if (!response.ok) return;
 
-      const data = await response.json();
+        const data = await response.json();
 
-      setNotifications(
-        Array.isArray(data.notifications)
-          ? data.notifications.slice(0, 5)
-          : []
-      );
+        setNotifications(
+          Array.isArray(data.notifications)
+            ? data.notifications.slice(0, 5)
+            : []
+        );
 
-      setUnreadCount(Number(data.unreadCount) || 0);
-    } catch (error) {
-      console.error("Gagal mengambil notifikasi:", error);
-    }
-  }, [role]);
+        setUnreadCount(Number(data.unreadCount) || 0);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
+        }
+        console.error("Gagal mengambil notifikasi:", error);
+      }
+    },
+    [role]
+  );
 
-  // Memperbarui notifikasi otomatis setiap 10 detik
+  // Memperbarui notifikasi otomatis setiap 30 detik saat tab aktif
   useEffect(() => {
     if (role !== "mahasiswa") return;
 
-    fetchNotifications();
+    const controller = new AbortController();
+    void fetchNotifications(controller.signal);
 
     const interval = setInterval(() => {
-      fetchNotifications();
-    }, 10000);
+      if (!document.hidden) {
+        void fetchNotifications(controller.signal);
+      }
+    }, 30000);
 
-    return () => clearInterval(interval);
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        void fetchNotifications(controller.signal);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
   }, [role, fetchNotifications]);
 
   // Menandai satu notifikasi sebagai sudah dibaca

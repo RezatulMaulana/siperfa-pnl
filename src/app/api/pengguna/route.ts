@@ -1,9 +1,8 @@
-
 import { NextRequest, NextResponse } from "next/server";
-import { hash } from "bcryptjs";
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/session";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +12,29 @@ const validRoles = [
   "DOSEN",
   "TEKNISI",
 ] as const;
+
+const userSelect = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  createdAt: true,
+  _count: {
+    select: {
+      complaints: true,
+      assignments: true,
+      notifications: true,
+    },
+  },
+} as const;
+
+// Kunci serialisasi untuk semua mutasi role/penghapusan akun ADMIN.
+const ADMIN_MUTATION_LOCK = BigInt(731245789);
+
+class AdminProtectionError extends Error {}
+class RelationBlockError extends Error {}
+class UserNotFoundError extends Error {}
+class AuthDeleteError extends Error {}
 
 function errorResponse(message: string, status = 400) {
   return NextResponse.json(
@@ -105,12 +127,26 @@ function readString(
   return result;
 }
 
+function validateId(id: string) {
+  if (id.length < 10 || id.length > 100 || /[\s/\\]/.test(id)) {
+    throw new Error("ID pengguna tidak valid.");
+  }
+}
+
 function validateEmail(email: string) {
   if (
     email.length > 254 ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
   ) {
     throw new Error("Format email tidak valid.");
+  }
+}
+
+function validatePassword(password: string) {
+  if (password.length < 8 || password.length > 128) {
+    throw new Error(
+      "Password harus terdiri dari 8 sampai 128 karakter."
+    );
   }
 }
 
@@ -131,6 +167,156 @@ function validationResponse(error: unknown) {
   );
 }
 
+function isDuplicateEmailError(error: unknown) {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    (error as { code?: string }).code === "P2002"
+  );
+}
+
+function isSerializationFailure(error: unknown) {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    (error as { code?: string }).code === "P2034"
+  );
+}
+
+function isForeignKeyError(error: unknown) {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    "code" in error &&
+    (error as { code?: string }).code === "P2003"
+  );
+}
+
+function supabaseErrorMessage(error: unknown) {
+  if (
+    error !== null &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof (error as { message?: unknown }).message === "string"
+  ) {
+    return (error as { message: string }).message;
+  }
+
+  return "Layanan autentikasi tidak tersedia.";
+}
+
+function isAuthUserNotFound(error: unknown) {
+  if (error === null || typeof error !== "object") {
+    return false;
+  }
+
+  const status = (error as { status?: unknown }).status;
+  const code = (error as { code?: unknown }).code;
+  const message = supabaseErrorMessage(error).toLowerCase();
+
+  return (
+    status === 404 ||
+    code === "user_not_found" ||
+    message.includes("user not found")
+  );
+}
+
+async function withSerializableTransaction<T>(
+  run: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      return await prisma.$transaction(run, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        timeout: 15000,
+        maxWait: 5000,
+      });
+    } catch (error) {
+      if (attempt < 2 && isSerializationFailure(error)) {
+        continue;
+      }
+
+      throw error;
+    }
+  }
+
+  throw new Error("Transaksi gagal.");
+}
+
+async function createAuthUser(input: {
+  email: string;
+  password: string;
+  name: string;
+}) {
+  const admin = createAdminClient();
+
+  const { data, error } = await admin.auth.admin.createUser({
+    email: input.email,
+    password: input.password,
+    email_confirm: true,
+    user_metadata: { name: input.name },
+  });
+
+  if (error || !data.user) {
+    throw error ?? new Error("Akun autentikasi gagal dibuat.");
+  }
+
+  return data.user;
+}
+
+async function updateAuthUser(
+  supabaseAuthId: string,
+  attributes: {
+    password?: string;
+    name: string;
+  }
+) {
+  const admin = createAdminClient();
+
+  const { error } = await admin.auth.admin.updateUserById(
+    supabaseAuthId,
+    {
+      user_metadata: { name: attributes.name },
+      ...(attributes.password
+        ? { password: attributes.password }
+        : {}),
+    }
+  );
+
+  if (error) {
+    throw error;
+  }
+}
+
+async function deleteAuthUser(supabaseAuthId: string) {
+  const admin = createAdminClient();
+  const { error } = await admin.auth.admin.deleteUser(supabaseAuthId);
+
+  if (error && !isAuthUserNotFound(error)) {
+    throw error;
+  }
+}
+
+async function restoreProfile(
+  id: string,
+  previous: { name: string; email: string; role: Role }
+) {
+  try {
+    await prisma.user.update({
+      where: { id },
+      data: {
+        name: previous.name,
+        email: previous.email,
+        role: previous.role,
+      },
+    });
+  } catch (error) {
+    console.error("PATCH PENGGUNA DB ROLLBACK GAGAL:", error);
+  }
+}
+
 // GET: mengambil seluruh pengguna khusus Admin.
 export async function GET() {
   try {
@@ -141,20 +327,7 @@ export async function GET() {
     }
 
     const users = await prisma.user.findMany({
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        createdAt: true,
-        _count: {
-          select: {
-            complaints: true,
-            assignments: true,
-            notifications: true,
-          },
-        },
-      },
+      select: userSelect,
       orderBy: {
         createdAt: "desc",
       },
@@ -171,7 +344,7 @@ export async function GET() {
   }
 }
 
-// POST: menambahkan pengguna.
+// POST: menambahkan pengguna melalui Supabase Auth.
 export async function POST(request: NextRequest) {
   const auth = await requireAdmin();
 
@@ -212,15 +385,7 @@ export async function POST(request: NextRequest) {
     }
 
     validateEmail(email);
-
-    if (
-      password.length < 8 ||
-      password.length > 128
-    ) {
-      throw new Error(
-        "Password harus terdiri dari 8 sampai 128 karakter."
-      );
-    }
+    validatePassword(password);
 
     if (!validateRole(role)) {
       throw new Error("Role pengguna tidak valid.");
@@ -229,30 +394,44 @@ export async function POST(request: NextRequest) {
     return validationResponse(error);
   }
 
-  try {
-    const hashedPassword = await hash(password, 12);
+  const duplicate = await prisma.user.findUnique({
+    where: { email },
+    select: { id: true },
+  });
 
+  if (duplicate) {
+    return errorResponse("Email sudah digunakan.", 409);
+  }
+
+  let supabaseAuthId: string;
+
+  try {
+    const authUser = await createAuthUser({
+      email,
+      password,
+      name,
+    });
+
+    supabaseAuthId = authUser.id;
+  } catch (error) {
+    console.error("POST PENGGUNA AUTH:", supabaseErrorMessage(error));
+
+    return errorResponse(
+      "Gagal membuat akun autentikasi pengguna.",
+      500
+    );
+  }
+
+  try {
     const user = await prisma.user.create({
       data: {
         name,
         email,
-        password: hashedPassword,
+        password: null,
+        supabaseAuthId,
         role: role as Role,
       },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        createdAt: true,
-        _count: {
-          select: {
-            complaints: true,
-            assignments: true,
-            notifications: true,
-          },
-        },
-      },
+      select: userSelect,
     });
 
     return successResponse(
@@ -263,14 +442,18 @@ export async function POST(request: NextRequest) {
       201
     );
   } catch (error) {
-    console.error("POST PENGGUNA:", error);
+    console.error("POST PENGGUNA DB:", error);
 
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
+    try {
+      await deleteAuthUser(supabaseAuthId);
+    } catch (cleanupError) {
+      console.error(
+        "POST PENGGUNA CLEANUP:",
+        supabaseErrorMessage(cleanupError)
+      );
+    }
+
+    if (isDuplicateEmailError(error)) {
       return errorResponse(
         "Email sudah digunakan.",
         409
@@ -284,7 +467,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// PATCH: mengubah data atau password pengguna.
+// PATCH: mengubah profil, role, dan kredensial Supabase Auth.
 export async function PATCH(request: NextRequest) {
   const auth = await requireAdmin();
 
@@ -332,9 +515,7 @@ export async function PATCH(request: NextRequest) {
       "Password"
     );
 
-    if (id.length > 100) {
-      throw new Error("ID pengguna tidak valid.");
-    }
+    validateId(id);
 
     if (name.length > 100) {
       throw new Error(
@@ -348,39 +529,58 @@ export async function PATCH(request: NextRequest) {
       throw new Error("Role pengguna tidak valid.");
     }
 
-    if (
-      password &&
-      (password.length < 8 || password.length > 128)
-    ) {
-      throw new Error(
-        "Password harus terdiri dari 8 sampai 128 karakter."
-      );
+    if (password) {
+      validatePassword(password);
     }
   } catch (error) {
     return validationResponse(error);
   }
 
-  try {
-    const existing = await prisma.user.findUnique({
-      where: { id },
-    });
+  const existing = await prisma.user.findUnique({
+    where: { id },
+  });
 
-    if (!existing) {
-      return errorResponse(
-        "Pengguna tidak ditemukan.",
-        404
-      );
-    }
+  if (!existing) {
+    return errorResponse(
+      "Pengguna tidak ditemukan.",
+      404
+    );
+  }
 
-    if (id === admin.id && role !== "ADMIN") {
-      return errorResponse(
-        "Anda tidak dapat mengubah role akun sendiri.",
-        403
-      );
-    }
+  if (id === admin.id && role !== "ADMIN") {
+    return errorResponse(
+      "Anda tidak dapat mengubah role akun sendiri.",
+      403
+    );
+  }
 
+  const emailChanged =
+    email !== existing.email.toLowerCase();
+
+  // Admin API Supabase tidak menyediakan perubahan email "tertunda":
+  // email langsung diganti tanpa mengosongkan email_confirmed_at dan
+  // tanpa mengirim tautan verifikasi. Menulis email baru ke Prisma saat
+  // ini akan membuat kedua sistem tidak sinkron atau menganggap email
+  // baru sudah terverifikasi. Perubahan email akun Auth karenanya harus
+  // melewati alur verifikasi Supabase terlebih dahulu.
+  if (emailChanged && existing.supabaseAuthId) {
+    return errorResponse(
+      "Perubahan email harus melalui alur verifikasi oleh pemilik akun, bukan diubah langsung dari panel admin. Email tidak diubah.",
+      409
+    );
+  }
+
+  if (!existing.supabaseAuthId && password) {
+    return errorResponse(
+      "Akun ini belum tertaut ke Supabase Auth. Password tidak dapat diubah.",
+      409
+    );
+  }
+
+  if (emailChanged) {
     const emailOwner = await prisma.user.findUnique({
       where: { email },
+      select: { id: true },
     });
 
     if (emailOwner && emailOwner.id !== id) {
@@ -389,87 +589,111 @@ export async function PATCH(request: NextRequest) {
         409
       );
     }
+  }
 
-    // Lindungi Admin terakhir agar sistem tidak kehilangan
-    // seluruh akun yang memiliki hak akses Admin.
-    if (
-      existing.role === "ADMIN" &&
-      role !== "ADMIN"
-    ) {
-      const adminCount = await prisma.user.count({
-        where: {
-          role: "ADMIN",
-        },
+  let updated;
+
+  try {
+    updated = await withSerializableTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${ADMIN_MUTATION_LOCK})`;
+
+      const current = await tx.user.findUnique({
+        where: { id },
+        select: { role: true },
       });
 
-      if (adminCount <= 1) {
-        return errorResponse(
-          "Admin terakhir tidak dapat diturunkan role-nya.",
-          409
-        );
+      if (!current) {
+        throw new UserNotFoundError();
       }
-    }
 
-    const data: {
-      name: string;
-      email: string;
-      role: Role;
-      password?: string;
-    } = {
-      name,
-      email,
-      role: role as Role,
-    };
-
-    if (password) {
-      data.password = await hash(password, 12);
-    }
-
-    const user = await prisma.user.update({
-      where: { id },
-      data,
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        createdAt: true,
-        _count: {
-          select: {
-            complaints: true,
-            assignments: true,
-            notifications: true,
+      if (
+        current.role === "ADMIN" &&
+        role !== "ADMIN"
+      ) {
+        const adminCount = await tx.user.count({
+          where: {
+            role: "ADMIN",
           },
-        },
-      },
-    });
+        });
 
-    return successResponse({
-      message: password
-        ? "Data dan password pengguna berhasil diperbarui."
-        : "Data pengguna berhasil diperbarui.",
-      user,
+        if (adminCount <= 1) {
+          throw new AdminProtectionError();
+        }
+      }
+
+      return tx.user.update({
+        where: { id },
+        data: {
+          name,
+          role: role as Role,
+          ...(emailChanged ? { email } : {}),
+        },
+        select: userSelect,
+      });
     });
   } catch (error) {
-    console.error("PATCH PENGGUNA:", error);
+    if (error instanceof AdminProtectionError) {
+      return errorResponse(
+        "Admin terakhir tidak dapat diturunkan role-nya.",
+        409
+      );
+    }
 
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
+    if (error instanceof UserNotFoundError) {
+      return errorResponse(
+        "Pengguna tidak ditemukan.",
+        404
+      );
+    }
+
+    if (isDuplicateEmailError(error)) {
       return errorResponse(
         "Email sudah digunakan pengguna lain.",
         409
       );
     }
 
+    console.error("PATCH PENGGUNA DB:", error);
+
     return errorResponse(
-      "Gagal memperbarui pengguna.",
+      "Gagal memperbarui profil pengguna.",
       500
     );
   }
+
+  if (existing.supabaseAuthId) {
+    try {
+      await updateAuthUser(existing.supabaseAuthId, {
+        name,
+        password,
+      });
+    } catch (error) {
+      console.error(
+        "PATCH PENGGUNA AUTH:",
+        supabaseErrorMessage(error)
+      );
+
+      await restoreProfile(id, {
+        name: existing.name,
+        email: existing.email,
+        role: existing.role,
+      });
+
+      return errorResponse(
+        "Gagal memperbarui akun autentikasi pengguna. Perubahan profil dibatalkan.",
+        500
+      );
+    }
+  }
+
+  const message = password
+    ? "Data dan password pengguna berhasil diperbarui."
+    : "Data pengguna berhasil diperbarui.";
+
+  return successResponse({
+    message,
+    user: updated,
+  });
 }
 
 // DELETE: menghapus pengguna tanpa relasi data.
@@ -493,9 +717,7 @@ export async function DELETE(request: NextRequest) {
       true
     );
 
-    if (id.length > 100) {
-      throw new Error("ID pengguna tidak valid.");
-    }
+    validateId(id);
   } catch (error) {
     return validationResponse(error);
   }
@@ -508,66 +730,116 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
-    const user = await prisma.user.findUnique({
-      where: { id },
-      include: {
-        _count: {
-          select: {
-            complaints: true,
-            assignments: true,
-            notifications: true,
+    await withSerializableTransaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${ADMIN_MUTATION_LOCK})`;
+
+      const user = await tx.user.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          role: true,
+          supabaseAuthId: true,
+          _count: {
+            select: {
+              complaints: true,
+              assignments: true,
+              notifications: true,
+              mediaUploads: true,
+            },
           },
-        },
-      },
-    });
-
-    if (!user) {
-      return errorResponse(
-        "Pengguna tidak ditemukan.",
-        404
-      );
-    }
-
-    // Jangan izinkan penghapusan Admin terakhir.
-    if (user.role === "ADMIN") {
-      const adminCount = await prisma.user.count({
-        where: {
-          role: "ADMIN",
         },
       });
 
-      if (adminCount <= 1) {
-        return errorResponse(
-          "Admin terakhir tidak dapat dihapus.",
-          409
-        );
+      if (!user) {
+        throw new UserNotFoundError();
       }
-    }
 
-    const totalRelations =
-      user._count.complaints +
-      user._count.assignments +
-      user._count.notifications;
+      const totalRelations =
+        user._count.complaints +
+        user._count.assignments +
+        user._count.notifications +
+        user._count.mediaUploads;
 
-    if (totalRelations > 0) {
-      return errorResponse(
-        "Pengguna tidak dapat dihapus karena masih memiliki riwayat pengaduan, tugas, atau notifikasi.",
-        409
-      );
-    }
+      if (totalRelations > 0) {
+        throw new RelationBlockError();
+      }
 
-    await prisma.user.delete({
-      where: { id },
+      if (user.role === "ADMIN") {
+        const adminCount = await tx.user.count({
+          where: {
+            role: "ADMIN",
+          },
+        });
+
+        if (adminCount <= 1) {
+          throw new AdminProtectionError();
+        }
+      }
+
+      // Hapus profil lebih dahulu di dalam transaksi. Jika relasi
+      // ternyata muncul, kegagalan FK terjadi sebelum Auth disentuh.
+      // Bila penghapusan Auth gagal, pelemparan error membatalkan
+      // transaksi sehingga profil tetap utuh.
+      await tx.user.delete({
+        where: { id },
+      });
+
+      if (user.supabaseAuthId) {
+        try {
+          await deleteAuthUser(user.supabaseAuthId);
+        } catch (error) {
+          console.error(
+            "DELETE PENGGUNA AUTH:",
+            supabaseErrorMessage(error)
+          );
+          throw new AuthDeleteError();
+        }
+      }
     });
 
     return successResponse({
       message: "Pengguna berhasil dihapus.",
     });
   } catch (error) {
-    console.error("DELETE PENGGUNA:", error);
+    if (error instanceof AdminProtectionError) {
+      return errorResponse(
+        "Admin terakhir tidak dapat dihapus.",
+        409
+      );
+    }
+
+    if (error instanceof RelationBlockError) {
+      return errorResponse(
+        "Pengguna tidak dapat dihapus karena masih memiliki riwayat pengaduan, tugas, notifikasi, atau media.",
+        409
+      );
+    }
+
+    if (error instanceof UserNotFoundError) {
+      return errorResponse(
+        "Pengguna tidak ditemukan.",
+        404
+      );
+    }
+
+    if (error instanceof AuthDeleteError) {
+      return errorResponse(
+        "Gagal menghapus akun autentikasi. Profil pengguna tidak dihapus.",
+        500
+      );
+    }
+
+    if (isForeignKeyError(error)) {
+      return errorResponse(
+        "Pengguna tidak dapat dihapus karena masih memiliki riwayat pengaduan, tugas, notifikasi, atau media.",
+        409
+      );
+    }
+
+    console.error("DELETE PENGGUNA DB:", error);
 
     return errorResponse(
-      "Gagal menghapus pengguna.",
+      "Gagal menyelesaikan penghapusan pengguna. Silakan ulangi prosesnya.",
       500
     );
   }

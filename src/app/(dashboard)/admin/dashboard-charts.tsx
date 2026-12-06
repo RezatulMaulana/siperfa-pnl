@@ -1,4 +1,3 @@
-
 "use client";
 
 type MonthlyItem = {
@@ -22,31 +21,36 @@ export default function DashboardCharts({
   const maxCategory = Math.max(...categories.map((item) => item.total), 1);
 
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-      <section className="panel">
-        <h2>Grafik Pengaduan Bulanan</h2>
-        <div className="panel-sub">
-          Jumlah pengaduan selama enam bulan terakhir
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <section className="admin-panel">
+        <div className="admin-panel__head">
+          <div>
+            <h2>Grafik Pengaduan Bulanan</h2>
+            <p className="admin-panel__sub">
+              Jumlah pengaduan selama enam bulan terakhir
+            </p>
+          </div>
         </div>
 
         {monthly.length === 0 ? (
-          <p className="py-8 text-sm text-gray-500">
-            Belum ada data pengaduan.
-          </p>
+          <p className="admin-empty-state">Belum ada data pengaduan.</p>
         ) : (
-          <div className="mt-6 flex h-64 items-end gap-3 border-b border-gray-200 px-2">
+          <div
+            className="mt-4 flex h-60 items-end gap-3 px-2 pb-2"
+            style={{ borderBottom: "1px solid var(--admin-border)" }}
+          >
             {monthly.map((item) => (
               <div
                 key={item.label}
                 className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-2"
               >
-                <span className="text-xs font-semibold text-gray-600">
+                <span className="text-xs font-semibold text-[#12304a] tabular-nums">
                   {item.total}
                 </span>
 
                 <div className="flex h-[78%] w-full items-end justify-center">
                   <div
-                    className="w-full max-w-12 rounded-t-lg bg-blue-600 transition-all"
+                    className="w-full max-w-10 rounded-t-[4px] bg-[#1677a8]"
                     style={{
                       height: `${Math.max(
                         (item.total / maxMonthly) * 100,
@@ -57,7 +61,7 @@ export default function DashboardCharts({
                   />
                 </div>
 
-                <span className="text-center text-xs text-gray-500">
+                <span className="text-center text-xs text-[#737373]">
                   {item.label}
                 </span>
               </div>
@@ -66,35 +70,36 @@ export default function DashboardCharts({
         )}
       </section>
 
-      <section className="panel">
-        <h2>Kategori Kerusakan</h2>
-        <div className="panel-sub">
-          Distribusi pengaduan berdasarkan kategori fasilitas
+      <section className="admin-panel">
+        <div className="admin-panel__head">
+          <div>
+            <h2>Kategori Kerusakan</h2>
+            <p className="admin-panel__sub">
+              Distribusi pengaduan berdasarkan kategori fasilitas
+            </p>
+          </div>
         </div>
 
         {categories.length === 0 ? (
-          <p className="py-8 text-sm text-gray-500">
-            Belum ada kategori pengaduan.
-          </p>
+          <p className="admin-empty-state">Belum ada kategori pengaduan.</p>
         ) : (
-          <div className="mt-6 space-y-5">
-            {categories.map((item, index) => (
+          <div className="mt-4 space-y-4">
+            {categories.map((item) => (
               <div key={item.name}>
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-gray-700">
+                <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
+                  <span className="font-medium text-[#263238]">
                     {item.name}
                   </span>
-                  <strong className="text-sm text-gray-800">
+                  <strong className="text-[#12304a] tabular-nums">
                     {item.total}
                   </strong>
                 </div>
 
-                <div className="h-3 overflow-hidden rounded-full bg-gray-100">
+                <div className="admin-bar-track">
                   <div
-                    className="h-full rounded-full bg-blue-600 transition-all"
+                    className="admin-bar-fill admin-bar-fill--teal"
                     style={{
                       width: `${(item.total / maxCategory) * 100}%`,
-                      opacity: 1 - index * 0.09,
                     }}
                   />
                 </div>

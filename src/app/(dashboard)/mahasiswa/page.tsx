@@ -1,425 +1,461 @@
-﻿
-import DashboardShell from "@/components/dashboard-shell";
-import {
-  ClipboardList,
-  Clock,
-  CheckCircle2,
-  Plus,
-  XCircle,
-  FileText,
-  Info,
-  ArrowRight,
-  Activity,
-} from "lucide-react";
+import { ArrowRight, Bell, CalendarDays, Plus } from "lucide-react";
 import Link from "next/link";
-import { cookies, headers } from "next/headers";
-import { verifyToken } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import AnimatedCount from "@/components/animated-count";
+import { requireDashboardRole } from "@/lib/dashboard-guard";
+import {
+  getStudentDashboardOverview,
+  getUserNotifications,
+} from "@/lib/dashboard-queries";
 
 export const dynamic = "force-dynamic";
 
-export default async function MahasiswaPage() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
-
-  if (!token) redirect("/login");
-
-  const user = await verifyToken(token);
-
-  if (!user || user.role !== "MAHASISWA" || typeof user.id !== "string") {
-    redirect("/login");
-  }
-
-  const h = await headers();
-  const host = h.get("host");
-  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
-
-  if (!host) throw new Error("Host tidak ditemukan");
-
-  const response = await fetch(`${protocol}://${host}/api/pengaduan`, {
-    headers: { cookie: h.get("cookie") || "" },
-    cache: "no-store",
-  });
-
- if (!response.ok) {
-  const errorText = await response.text();
-  console.error("API PENGADUAN MAHASISWA:", response.status, errorText);
-  throw new Error(`Gagal mengambil pengaduan mahasiswa: HTTP ${response.status}`);
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(value));
 }
 
-  const data = await response.json();
-  if (!Array.isArray(data)) throw new Error("Format data tidak valid");
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(value));
+}
 
-  const studentComplaints = data.map((item: any) => ({
-    ...item,
-    createdAt: new Date(item.createdAt),
-    updatedAt: new Date(item.updatedAt),
-  }));
-
-  const total = studentComplaints.length;
-  const menunggu = studentComplaints.filter((x: any) => x.status === "MENUNGGU").length;
-  const diproses = studentComplaints.filter((x: any) => x.status === "DIPROSES").length;
-  const selesai = studentComplaints.filter((x: any) => x.status === "SELESAI").length;
-  const ditolak = studentComplaints.filter((x: any) => x.status === "DITOLAK").length;
-  const terbaru = studentComplaints.slice(0, 5);
-
-  const completion = total > 0
-    ? Math.round((selesai / total) * 100)
-    : 0;
-
-  const cards = [
-    {
-      label: "Pengaduan Saya",
-      value: total,
-      note: "Total laporan dibuat",
-      icon: ClipboardList,
-      color: "bg-blue-50 text-blue-600",
-    },
-    {
-      label: "Menunggu",
-      value: menunggu,
-      note: "Menunggu verifikasi admin",
-      icon: Clock,
-      color: "bg-amber-50 text-amber-600",
-    },
-    {
-      label: "Diproses",
-      value: diproses,
-      note: "Sedang ditangani teknisi",
-      icon: Activity,
-      color: "bg-indigo-50 text-indigo-600",
-    },
-    {
-      label: "Selesai",
-      value: selesai,
-      note: "Berhasil ditangani",
-      icon: CheckCircle2,
-      color: "bg-emerald-50 text-emerald-600",
-    },
-    {
-      label: "Ditolak",
-      value: ditolak,
-      note: "Laporan tidak disetujui",
-      icon: XCircle,
-      color: "bg-red-50 text-red-600",
-    },
-  ];
-
-  const formatDate = (date: Date) =>
-    new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-
-  const statusStyle: Record<string, string> = {
-    MENUNGGU: "bg-amber-50 text-amber-700",
-    DIPROSES: "bg-blue-50 text-blue-700",
-    SELESAI: "bg-emerald-50 text-emerald-700",
-    DITOLAK: "bg-red-50 text-red-700",
-  };
-
-  const statusLabel: Record<string, string> = {
+function statusLabel(status: string) {
+  const labels: Record<string, string> = {
     MENUNGGU: "Menunggu",
     DIPROSES: "Diproses",
     SELESAI: "Selesai",
     DITOLAK: "Ditolak",
   };
 
+  return labels[status] ?? status;
+}
+
+function priorityBadgeClass(priority: string) {
+  const value = priority.toUpperCase();
+  if (value === "DARURAT" || value === "TINGGI" || value === "HIGH") {
+    return "student-badge student-badge--tinggi";
+  }
+  if (value === "RENDAH" || value === "LOW") {
+    return "student-badge student-badge--rendah";
+  }
+  return "student-badge student-badge--sedang";
+}
+
+function DashboardError() {
   return (
-    <DashboardShell role="mahasiswa">
-      <div className="space-y-7">
-
-        {/* HEADER */}
-        <section className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="text-sm font-semibold tracking-wider text-blue-600">
-              AREA MAHASISWA
-            </div>
-
-            <h1 className="mt-1 text-3xl font-bold text-slate-800">
-              Dashboard Mahasiswa
-            </h1>
-
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500">
-              Selamat datang di SIPERFA-PNL. Pantau perkembangan
-              pengaduan kerusakan fasilitas kampus melalui dashboard ini.
-            </p>
-          </div>
-
-          <Link
-            href="/mahasiswa/buat-pengaduan"
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
-          >
-            <Plus size={18} />
-            Buat Pengaduan
-          </Link>
-        </section>
-
-        {/* STATISTIK */}
-        <section>
-          <div className="mb-4">
-            <h2 className="text-lg font-bold text-slate-800">
-              Ringkasan Pengaduan
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Statistik laporan yang telah kamu kirimkan.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            {cards.map((card) => {
-              const Icon = card.icon;
-
-              return (
-                <div
-                  key={card.label}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className={`rounded-xl p-3 ${card.color}`}>
-                      <Icon size={21} />
-                    </div>
-
-                    <span className="text-3xl font-bold text-slate-800">
-                      {card.value}
-                    </span>
-                  </div>
-
-                  <h3 className="mt-4 font-semibold text-slate-700">
-                    {card.label}
-                  </h3>
-
-                  <p className="mt-1 text-xs text-slate-500">
-                    {card.note}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* PROGRES DAN STATUS */}
-        <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-bold text-slate-800">
-                  Progres Penyelesaian
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Persentase laporan yang telah selesai ditangani.
-                </p>
-              </div>
-
-              <span className="text-3xl font-bold text-emerald-600">
-                {completion}%
-              </span>
-            </div>
-
-            <div className="mt-6 h-3 overflow-hidden rounded-full bg-slate-100">
-              <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
-                style={{ width: `${completion}%` }}
-              />
-            </div>
-
-            <div className="mt-3 flex justify-between text-sm text-slate-500">
-              <span>{selesai} laporan selesai</span>
-              <span>{total} laporan</span>
-            </div>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="text-lg font-bold text-slate-800">
-              Kondisi Pengaduan
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Jumlah laporan berdasarkan status.
-            </p>
-
-            <div className="mt-5 space-y-4">
-              {[
-                ["Menunggu", menunggu, "bg-amber-500"],
-                ["Diproses", diproses, "bg-blue-500"],
-                ["Selesai", selesai, "bg-emerald-500"],
-                ["Ditolak", ditolak, "bg-red-500"],
-              ].map(([label, value, color]) => (
-                <div key={String(label)}>
-                  <div className="mb-2 flex justify-between text-sm">
-                    <span className="text-slate-600">{label}</span>
-                    <strong className="text-slate-800">{value}</strong>
-                  </div>
-
-                  <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                    <div
-                      className={`h-full rounded-full ${color}`}
-                      style={{
-                        width: `${
-                          total > 0
-                            ? (Number(value) / total) * 100
-                            : 0
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* RIWAYAT TERBARU */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">
-                Pengaduan Terbaru
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Lima laporan terakhir yang kamu kirimkan.
-              </p>
-            </div>
-
-            <Link
-              href="/mahasiswa/pengaduan-saya"
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
-            >
-              Lihat Semua
-              <ArrowRight size={16} />
-            </Link>
-          </div>
-
-          {terbaru.length === 0 ? (
-            <div className="p-10 text-center">
-              <ClipboardList
-                size={36}
-                className="mx-auto text-slate-300"
-              />
-
-              <h3 className="mt-3 font-semibold text-slate-700">
-                Belum Ada Pengaduan
-              </h3>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Kamu belum mengirimkan laporan kerusakan fasilitas.
-              </p>
-
-              <Link
-                href="/mahasiswa/buat-pengaduan"
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
-              >
-                <Plus size={16} />
-                Buat Pengaduan
-              </Link>
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {terbaru.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-5 transition hover:bg-slate-50"
-                >
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate font-semibold text-slate-800">
-                      {item.title}
-                    </h3>
-
-                    <p className="mt-1 text-sm text-slate-500">
-                      {item.location}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-400">
-                      {formatDate(item.createdAt)}
-                    </p>
-                  </div>
-
-                  <span
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                      statusStyle[item.status] || "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {statusLabel[item.status] || item.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* ALUR PENGADUAN */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6">
-          <div className="flex items-center gap-2">
-            <Info className="text-blue-600" size={20} />
-            <h2 className="text-lg font-bold text-slate-800">
-              Alur Penanganan Pengaduan
-            </h2>
-          </div>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Tahapan penanganan laporan kerusakan fasilitas kampus.
-          </p>
-
-          <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-3">
-            {[
-              {
-                number: "01",
-                title: "Buat Laporan",
-                description:
-                  "Mahasiswa mengisi informasi kerusakan, lokasi, kategori, dan foto pendukung.",
-                icon: FileText,
-              },
-              {
-                number: "02",
-                title: "Verifikasi Admin",
-                description:
-                  "Admin memeriksa laporan dan menentukan penanganan yang diperlukan.",
-                icon: Clock,
-              },
-              {
-                number: "03",
-                title: "Perbaikan Teknisi",
-                description:
-                  "Teknisi melakukan perbaikan dan memperbarui status pekerjaan.",
-                icon: CheckCircle2,
-              },
-            ].map((step) => {
-              const Icon = step.icon;
-
-              return (
-                <div
-                  key={step.number}
-                  className="rounded-xl bg-slate-50 p-5"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="rounded-lg bg-blue-100 p-3 text-blue-600">
-                      <Icon size={20} />
-                    </div>
-
-                    <span className="text-sm font-bold text-blue-600">
-                      {step.number}
-                    </span>
-                  </div>
-
-                  <h3 className="mt-4 font-bold text-slate-800">
-                    {step.title}
-                  </h3>
-
-                  <p className="mt-2 text-sm leading-6 text-slate-500">
-                    {step.description}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-      </div>
-    </DashboardShell>
+    <section
+      className="student-error"
+      role="alert"
+      aria-labelledby="student-error-title"
+    >
+      <h2 id="student-error-title">Pengaduan belum dapat dimuat</h2>
+      <p>
+        Ringkasan laporanmu belum tersedia. Muat ulang halaman untuk mencoba
+        kembali.
+      </p>
+      <Link className="student-link" href="/mahasiswa">
+        Muat ulang dashboard <ArrowRight size={14} aria-hidden="true" />
+      </Link>
+    </section>
   );
 }
 
+export default async function MahasiswaPage() {
+  const user = await requireDashboardRole("MAHASISWA");
 
+  let overview: Awaited<ReturnType<typeof getStudentDashboardOverview>>;
+  let notificationPayload: Awaited<ReturnType<typeof getUserNotifications>>;
+
+  try {
+    [overview, notificationPayload] = await Promise.all([
+      getStudentDashboardOverview(user.id),
+      getUserNotifications(user.id, 4),
+    ]);
+  } catch (error) {
+    console.error("Gagal mengambil pengaduan mahasiswa:", error);
+    return <DashboardError />;
+  }
+
+  const { total, counts, recentComplaints } = overview;
+  const { notifications, unreadCount } = notificationPayload;
+  const accountName = user.name.trim() || "Mahasiswa";
+
+  const todayLabel = new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date());
+
+  const kpiCards = [
+    {
+      label: "Total pengaduan",
+      value: total,
+      meta: "Tercatat pada akunmu",
+      dotClass: "",
+    },
+    {
+      label: "Menunggu",
+      value: counts.MENUNGGU,
+      meta: "Menunggu verifikasi",
+      dotClass: "student-kpi-card__dot--amber",
+    },
+    {
+      label: "Diproses",
+      value: counts.DIPROSES,
+      meta: "Sedang ditindaklanjuti",
+      dotClass: "student-kpi-card__dot--blue",
+    },
+    {
+      label: "Selesai",
+      value: counts.SELESAI,
+      meta: "Penanganan tuntas",
+      dotClass: "student-kpi-card__dot--teal",
+    },
+  ];
+
+  const progressSegments = [
+    {
+      key: "SELESAI",
+      label: "Selesai",
+      count: counts.SELESAI,
+      segClass: "student-progress-bar__seg--selesai",
+      dotClass: "student-kpi-card__dot--teal",
+    },
+    {
+      key: "DIPROSES",
+      label: "Diproses",
+      count: counts.DIPROSES,
+      segClass: "student-progress-bar__seg--diproses",
+      dotClass: "student-kpi-card__dot--blue",
+    },
+    {
+      key: "MENUNGGU",
+      label: "Menunggu",
+      count: counts.MENUNGGU,
+      segClass: "student-progress-bar__seg--menunggu",
+      dotClass: "student-kpi-card__dot--amber",
+    },
+    {
+      key: "DITOLAK",
+      label: "Ditolak",
+      count: counts.DITOLAK,
+      segClass: "student-progress-bar__seg--ditolak",
+      dotClass: "student-kpi-card__dot--maroon",
+    },
+  ];
+
+  const completionPercent =
+    total > 0 ? Math.round((counts.SELESAI / total) * 100) : 0;
+
+  return (
+    <div className="student-overview">
+      <section className="student-welcome" aria-labelledby="student-welcome-title">
+        <div className="student-welcome__copy">
+          <p className="student-eyebrow">Dashboard mahasiswa</p>
+          <h1 id="student-welcome-title">
+            Selamat datang, <span>{accountName}</span>
+          </h1>
+          <p>
+            Sampaikan kendala fasilitas kampus dan pantau perkembangan
+            pengaduan yang kamu kirimkan.
+          </p>
+        </div>
+        <div className="student-welcome__actions">
+          <span className="student-date-chip">
+            <CalendarDays size={15} aria-hidden="true" />
+            <span>{todayLabel}</span>
+          </span>
+          <Link
+            className="student-primary-action"
+            href="/mahasiswa/buat-pengaduan"
+          >
+            <Plus size={16} aria-hidden="true" />
+            Buat Pengaduan
+          </Link>
+        </div>
+      </section>
+
+      <section aria-labelledby="student-status-title">
+        <h2 className="student-visually-hidden" id="student-status-title">
+          Ringkasan status pengaduan
+        </h2>
+        <div className="student-kpi-grid">
+          {kpiCards.map((item) => (
+            <div className="student-kpi-card" key={item.label}>
+              <div className="student-kpi-card__top">
+                <span className="student-kpi-card__label">{item.label}</span>
+                <span
+                  className={`student-kpi-card__dot ${item.dotClass}`}
+                  aria-hidden="true"
+                />
+              </div>
+              <p className="student-kpi-card__value">
+                <AdminSafeCount value={item.value} />
+              </p>
+              <p className="student-kpi-card__meta">{item.meta}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {total === 0 ? (
+        <div className="student-overview-grid">
+          <section
+            className="student-first-use"
+            aria-labelledby="student-first-use-title"
+          >
+            <p className="student-eyebrow">Langkah pertama</p>
+            <h2 id="student-first-use-title">Belum ada pengaduan</h2>
+            <p>
+              Jika menemukan fasilitas kampus yang bermasalah, buat laporan
+              pertamamu. Status dan pembaruannya akan tampil di ruang ini.
+            </p>
+            <Link
+              className="student-text-action"
+              href="/mahasiswa/buat-pengaduan"
+            >
+              Mulai buat pengaduan{" "}
+              <ArrowRight size={14} aria-hidden="true" />
+            </Link>
+          </section>
+
+          <NotificationSummaryPanel
+            notifications={notifications}
+            unreadCount={unreadCount}
+          />
+        </div>
+      ) : (
+        <div className="student-overview-grid">
+          <section
+            className="student-panel student-panel--flush"
+            aria-labelledby="student-recent-title"
+          >
+            <div className="student-panel__head">
+              <div>
+                <h2 id="student-recent-title">Pengaduan terbaru</h2>
+                <p className="student-panel__sub">
+                  Maksimal lima laporan terbaru yang kamu kirimkan.
+                </p>
+              </div>
+              <Link className="student-link" href="/mahasiswa/pengaduan-saya">
+                Lihat semua <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div
+              className="student-table-scroll"
+              role="region"
+              aria-label="Tabel pengaduan terbaru mahasiswa"
+              tabIndex={0}
+            >
+              <table className="student-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Pengaduan</th>
+                    <th scope="col">Kategori</th>
+                    <th scope="col">Tanggal</th>
+                    <th scope="col">Prioritas</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentComplaints.map((item) => {
+                    const detailHref = `/mahasiswa/pengaduan-saya?pengaduan=${encodeURIComponent(item.id)}`;
+
+                    return (
+                      <tr key={item.id}>
+                        <td>
+                          <div className="student-table__title">
+                            {item.title}
+                          </div>
+                          <div className="student-table__sub">
+                            {item.location}
+                          </div>
+                        </td>
+                        <td>{item.category || "Tidak dicantumkan"}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {formatDate(item.createdAt)}
+                        </td>
+                        <td>
+                          <span className={priorityBadgeClass(item.priority)}>
+                            {item.priority}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`student-badge student-badge--${item.status.toLowerCase()}`}
+                          >
+                            {statusLabel(item.status)}
+                          </span>
+                        </td>
+                        <td>
+                          <Link
+                            className="student-link"
+                            href={detailHref}
+                            aria-label={`Lihat detail pengaduan: ${item.title}`}
+                          >
+                            Detail
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <div style={{ display: "grid", gap: "18px" }}>
+            <section
+              className="student-panel"
+              aria-labelledby="student-progress-title"
+            >
+              <div className="student-panel__head">
+                <div>
+                  <h2 id="student-progress-title">Progres pengaduan</h2>
+                  <p className="student-panel__sub">
+                    Distribusi status dari {total} laporan tercatat.
+                  </p>
+                </div>
+                <span className="student-badge student-badge--selesai tabular-nums">
+                  {completionPercent}% selesai
+                </span>
+              </div>
+
+              <div
+                className="student-progress-bar"
+                role="img"
+                aria-label={`Selesai ${counts.SELESAI}, Diproses ${counts.DIPROSES}, Menunggu ${counts.MENUNGGU}, Ditolak ${counts.DITOLAK} dari ${total} pengaduan`}
+              >
+                {progressSegments.map((segment) =>
+                  segment.count > 0 ? (
+                    <span
+                      key={segment.key}
+                      className={segment.segClass}
+                      style={{
+                        width: `${(segment.count / total) * 100}%`,
+                      }}
+                    />
+                  ) : null
+                )}
+              </div>
+
+              <div className="student-progress-legend">
+                {progressSegments.map((segment) => (
+                  <div
+                    className="student-progress-legend__row"
+                    key={segment.key}
+                  >
+                    <span className="student-progress-legend__label">
+                      <span
+                        className={`student-kpi-card__dot ${segment.dotClass}`}
+                        aria-hidden="true"
+                      />
+                      <span>{segment.label}</span>
+                    </span>
+                    <span className="student-progress-legend__value">
+                      {segment.count}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <NotificationSummaryPanel
+              notifications={notifications}
+              unreadCount={unreadCount}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AdminSafeCount({ value }: { value: number }) {
+  return <AnimatedCount value={value} />;
+}
+
+function NotificationSummaryPanel({
+  notifications,
+  unreadCount,
+}: {
+  notifications: Awaited<ReturnType<typeof getUserNotifications>>["notifications"];
+  unreadCount: number;
+}) {
+  return (
+    <section
+      className="student-panel"
+      aria-labelledby="student-notif-summary-title"
+    >
+      <div className="student-panel__head">
+        <div>
+          <h2
+            id="student-notif-summary-title"
+            className="inline-flex items-center gap-2"
+          >
+            <Bell size={16} color="var(--student-blue)" aria-hidden="true" />
+            Notifikasi terbaru
+          </h2>
+          <p className="student-panel__sub">
+            {unreadCount > 0
+              ? `${unreadCount} pemberitahuan belum dibaca.`
+              : "Semua pemberitahuan sudah dibaca."}
+          </p>
+        </div>
+        <Link className="student-link" href="/mahasiswa/notifikasi">
+          Semua <ArrowRight size={14} aria-hidden="true" />
+        </Link>
+      </div>
+
+      {notifications.length === 0 ? (
+        <p className="student-panel__sub" style={{ padding: "8px 0" }}>
+          Belum ada notifikasi untuk akunmu.
+        </p>
+      ) : (
+        <ul className="student-notif-summary">
+          {notifications.map((item) => {
+            const href = item.complaint?.id
+              ? `/mahasiswa/pengaduan-saya?pengaduan=${encodeURIComponent(item.complaint.id)}&notifikasi=${encodeURIComponent(item.id)}`
+              : "/mahasiswa/notifikasi";
+
+            return (
+              <li className="student-notif-summary__item" key={item.id}>
+                <div className="student-notif-summary__top">
+                  <Link className="student-notif-summary__title" href={href}>
+                    {item.title}
+                  </Link>
+                  {!item.isRead ? (
+                    <span className="student-badge student-badge--info">
+                      Baru
+                    </span>
+                  ) : null}
+                </div>
+                <p className="student-notif-summary__msg">{item.message}</p>
+                <time
+                  className="student-notif-summary__time"
+                  dateTime={item.createdAt}
+                >
+                  {formatDateTime(item.createdAt)}
+                </time>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

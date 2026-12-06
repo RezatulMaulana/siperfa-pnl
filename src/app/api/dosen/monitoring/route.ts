@@ -1,5 +1,5 @@
 ﻿import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { getDosenMonitoringComplaints } from "@/lib/dashboard-queries";
 import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -22,49 +22,7 @@ export async function GET() {
       );
     }
 
-    const complaints = await prisma.complaint.findMany({
-      include: {
-        reporter: {
-          select: {
-            name: true,
-            email: true,
-          },
-        },
-        technician: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
-        facility: {
-          select: {
-            id: true,
-            name: true,
-            category: true,
-            location: true,
-          },
-        },
-        activities: {
-          orderBy: {
-            createdAt: "asc",
-          },
-        },
-      },
-      orderBy: {
-        createdAt: "desc",
-      },
-    });
-
-    const complaintData = complaints.map((item) => ({
-      ...item,
-      createdAt: item.createdAt.toISOString(),
-      updatedAt: item.updatedAt.toISOString(),
-      activities: item.activities.map((activity) => ({
-        ...activity,
-        createdAt: activity.createdAt.toISOString(),
-      })),
-    }));
+    const complaintData = await getDosenMonitoringComplaints();
 
     return NextResponse.json(
       { complaints: complaintData },

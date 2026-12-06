@@ -1,75 +1,60 @@
-﻿
-import DashboardShell from "@/components/dashboard-shell";
-import { verifyToken } from "@/lib/auth";
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
+﻿import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { requireDashboardRole } from "@/lib/dashboard-guard";
+import { getUserNotifications } from "@/lib/dashboard-queries";
 import NotificationList from "./notification-list";
 
 export const dynamic = "force-dynamic";
 
-export default async function NotificationPage() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
-
-  if (!token) redirect("/login");
-
-  const payload = await verifyToken(token);
-
-  if (
-    !payload ||
-    typeof payload.id !== "string" ||
-    payload.role !== "MAHASISWA"
-  ) {
-    redirect("/login");
-  }
-
-  const h = await headers();
-  const host = h.get("host");
-  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
-
-  if (!host) throw new Error("Host tidak ditemukan");
-
-  const response = await fetch(`${protocol}://${host}/api/notifikasi`, {
-    headers: { cookie: h.get("cookie") || "" },
-    cache: "no-store",
-  });
-
-  if (!response.ok) throw new Error("Gagal mengambil notifikasi");
-
-  const result = await response.json();
-  if (!Array.isArray(result.notifications)) throw new Error("Format notifikasi tidak valid");
-
-  const notifications = result.notifications;
-
-  const initialNotifications = notifications.map((item: any) => ({
-    id: item.id,
-    title: item.title,
-    message: item.message,
-    type: item.type,
-    isRead: item.isRead,
-    createdAt: new Date(item.createdAt).toISOString(),
-    complaint: item.complaint,
-  }));
-
+function NotificationLoadError() {
   return (
-    <DashboardShell>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">
-            Notifikasi
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Pantau informasi terbaru mengenai pengaduan fasilitas kampus.
-          </p>
-        </div>
-
-        <NotificationList
-          initialNotifications={initialNotifications}
-        />
+    <section className="student-error" role="alert">
+      <p className="student-eyebrow">Notifikasi</p>
+      <h1>Notifikasi belum dapat dimuat</h1>
+      <p>
+        Daftar notifikasi belum tersedia saat ini. Muat ulang halaman untuk
+        mencoba kembali.
+      </p>
+      <div className="student-error__actions">
+        <Link className="student-link" href="/mahasiswa/notifikasi">
+          Muat ulang notifikasi <ArrowRight size={14} aria-hidden="true" />
+        </Link>
       </div>
-    </DashboardShell>
+    </section>
   );
 }
 
+export default async function NotificationPage() {
+  const user = await requireDashboardRole("MAHASISWA");
 
+  try {
+    const { notifications } = await getUserNotifications(user.id);
 
+    return (
+      <div className="student-history-page">
+        <nav className="student-breadcrumb" aria-label="Breadcrumb">
+          <ol>
+            <li>
+              <Link href="/mahasiswa">Ringkasan</Link>
+            </li>
+            <li aria-current="page">Notifikasi</li>
+          </ol>
+        </nav>
+
+        <header className="student-page-heading">
+          <p className="student-eyebrow">Pemberitahuan akun</p>
+          <h1>Notifikasi</h1>
+          <p>
+            Pantau informasi terbaru mengenai pengaduan fasilitas kampus yang
+            dikirimkan ke akunmu.
+          </p>
+        </header>
+
+        <NotificationList initialNotifications={notifications} />
+      </div>
+    );
+  } catch (error) {
+    console.error("Gagal mengambil notifikasi mahasiswa:", error);
+    return <NotificationLoadError />;
+  }
+}

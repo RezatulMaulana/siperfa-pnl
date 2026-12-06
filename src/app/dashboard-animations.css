@@ -1,0 +1,410 @@
+/* Shared subtle motion & micro-interactions for Mahasiswa, Dosen, and Teknisi dashboards */
+
+@keyframes dash-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dash-dropdown-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dash-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes dash-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes dash-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dash-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/* 1. Page entrance & stagger across all three roles */
+.student-overview > .student-welcome,
+.student-overview > .student-first-use,
+.student-overview > .student-status-summary,
+.student-overview > .student-recent,
+.student-form-page > .student-page-heading,
+.student-form-page > .student-form,
+.student-history-page > .student-page-heading,
+.student-history-page > .student-first-use,
+.dosen-overview > .dosen-page-heading,
+.dosen-overview > .dosen-summary,
+.dosen-overview > .dosen-section,
+.dosen-monitoring > .dosen-page-heading,
+.dosen-monitoring > .dosen-section,
+.dosen-notifications > .dosen-page-heading,
+.dosen-notifications > .dosen-section,
+.teknisi-overview > .teknisi-page-heading,
+.teknisi-overview > .teknisi-work-summary,
+.teknisi-overview > .teknisi-section,
+.teknisi-notifications > .teknisi-page-heading,
+.teknisi-notifications > .teknisi-section {
+  animation: dash-fade-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.student-overview > .student-status-summary,
+.student-form-page > .student-form,
+.dosen-overview > .dosen-summary,
+.dosen-monitoring > .dosen-section,
+.dosen-notifications > .dosen-section,
+.teknisi-overview > .teknisi-work-summary,
+.teknisi-notifications > .teknisi-section {
+  animation-delay: 55ms;
+}
+
+.student-overview > .student-recent,
+.dosen-overview > .dosen-section:nth-of-type(2),
+.teknisi-overview > .teknisi-section:nth-of-type(2) {
+  animation-delay: 110ms;
+}
+
+.dosen-overview > .dosen-section:nth-of-type(3),
+.teknisi-overview > .teknisi-section:nth-of-type(3) {
+  animation-delay: 165ms;
+}
+
+/* 2. Statistic cards & tabular numbers */
+.student-status-summary,
+.dosen-summary,
+.teknisi-work-summary {
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.student-status-summary:hover,
+.dosen-summary:hover,
+.teknisi-work-summary:hover {
+  box-shadow: 0 6px 20px rgba(23, 36, 58, 0.05);
+}
+
+.student-status-list > div,
+.dosen-status-list > div,
+.teknisi-status-counts > div {
+  border-radius: 6px;
+  transition:
+    background-color 180ms ease,
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.student-status-list > div:hover,
+.dosen-status-list > div:hover,
+.teknisi-status-counts > div:hover {
+  background-color: rgba(23, 36, 58, 0.035);
+  transform: translateY(-1px);
+}
+
+.student-status-summary__value,
+.student-status-list dd,
+.dosen-summary__total p,
+.dosen-status-list dd,
+.teknisi-work-summary__total p,
+.teknisi-status-counts dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 3. Buttons, quick actions, and links */
+.student-primary-action,
+.student-secondary-action,
+.dosen-action,
+.teknisi-button {
+  transition:
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.student-primary-action:hover:not(:disabled),
+.dosen-action--primary:hover:not(:disabled),
+.teknisi-button--primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(23, 36, 58, 0.14);
+}
+
+.student-primary-action:active:not(:disabled),
+.student-secondary-action:active:not(:disabled),
+.dosen-action:active:not(:disabled),
+.teknisi-button:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+  box-shadow: none;
+}
+
+.student-primary-action svg,
+.student-link svg,
+.student-text-action svg,
+.dosen-action svg,
+.dosen-text-link svg,
+.teknisi-button svg,
+.teknisi-text-link svg {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.student-link:hover svg,
+.student-text-action:hover svg,
+.dosen-action:hover svg,
+.dosen-text-link:hover svg,
+.teknisi-button:hover svg,
+.teknisi-text-link:hover svg {
+  transform: translateX(3px);
+}
+
+/* 4. Sidebar navigation, account dropdown & mobile drawer */
+.student-nav__link,
+.dosen-nav__link,
+.teknisi-nav__link {
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.student-nav__link:hover,
+.dosen-nav__link:hover,
+.teknisi-nav__link:hover {
+  transform: translateX(2px);
+}
+
+.student-nav__link svg,
+.dosen-nav__link svg,
+.teknisi-nav__link svg {
+  transition: transform 160ms ease, opacity 160ms ease;
+}
+
+.student-nav__link:hover svg,
+.dosen-nav__link:hover svg,
+.teknisi-nav__link:hover svg {
+  transform: scale(1.06);
+}
+
+.student-account summary,
+.dosen-account summary,
+.teknisi-account summary {
+  border-radius: 8px;
+  padding: 4px 8px;
+  transition: background-color 160ms ease;
+}
+
+.student-account summary:hover,
+.dosen-account summary:hover,
+.teknisi-account summary:hover {
+  background-color: rgba(23, 36, 58, 0.05);
+}
+
+.student-account summary > svg:last-child,
+.dosen-account summary > svg:last-child,
+.teknisi-account summary > svg:last-child {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.student-account[open] summary > svg:last-child,
+.dosen-account[open] summary > svg:last-child,
+.teknisi-account[open] summary > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.student-account[open] .student-account__menu,
+.dosen-account[open] .dosen-account__menu,
+.teknisi-account[open] .teknisi-account__menu {
+  animation: dash-dropdown-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+
+.student-drawer[open],
+.dosen-drawer[open],
+.teknisi-drawer[open] {
+  animation: dash-drawer-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.student-drawer[open]::backdrop,
+.dosen-drawer[open]::backdrop,
+.teknisi-drawer[open]::backdrop {
+  animation: dash-backdrop-in 200ms ease both;
+}
+
+/* 5. Lists, cards, status badges, notifications & timelines */
+.student-complaint,
+.dosen-recent-item,
+.teknisi-task-row,
+.teknisi-recent-row,
+.teknisi-task,
+.dosen-notification,
+.teknisi-notification {
+  transition:
+    background-color 160ms ease,
+    border-color 180ms ease,
+    box-shadow 180ms ease;
+}
+
+.student-complaint:hover,
+.dosen-recent-item:hover,
+.teknisi-task-row:hover,
+.teknisi-recent-row:hover {
+  background-color: rgba(23, 36, 58, 0.025);
+}
+
+.teknisi-task:hover {
+  box-shadow: 0 4px 14px rgba(23, 36, 58, 0.05);
+}
+
+.dosen-status,
+.dosen-priority,
+.teknisi-status,
+.teknisi-priority,
+.dosen-filter-button {
+  transition:
+    background-color 160ms ease,
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.dosen-timeline > li,
+.teknisi-timeline > li {
+  animation: dash-fade-up 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.dosen-timeline > li:nth-child(2),
+.teknisi-timeline > li:nth-child(2) {
+  animation-delay: 45ms;
+}
+
+.dosen-timeline > li:nth-child(3),
+.teknisi-timeline > li:nth-child(3) {
+  animation-delay: 90ms;
+}
+
+.dosen-timeline > li:nth-child(n + 4),
+.teknisi-timeline > li:nth-child(n + 4) {
+  animation-delay: 135ms;
+}
+
+/* 6. Form inputs, media previews, feedback alerts & dialogs */
+.student-field input,
+.student-field select,
+.student-field textarea {
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.student-file-preview {
+  animation: dash-fade-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.student-form__error:not(:empty),
+.student-form__success:not(:empty),
+.dosen-inline-error,
+.dosen-inline-success,
+.teknisi-inline-error,
+.teknisi-inline-success {
+  animation: dash-fade-up 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+dialog[open]:not(.student-drawer):not(.dosen-drawer):not(.teknisi-drawer) {
+  animation: dash-dialog-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+dialog[open]:not(.student-drawer):not(.dosen-drawer):not(.teknisi-drawer)::backdrop {
+  animation: dash-backdrop-in 180ms ease both;
+}
+
+/* 7. Skeleton loading shimmer */
+.student-loading__line,
+.dosen-loading__bar,
+.teknisi-loading__bar {
+  background: linear-gradient(90deg, #e8e6e0 25%, #f2f0ea 50%, #e8e6e0 75%);
+  background-size: 200% 100%;
+  animation: dash-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .student-overview > *,
+  .student-form-page > *,
+  .student-history-page > *,
+  .dosen-overview > *,
+  .dosen-monitoring > *,
+  .dosen-notifications > *,
+  .teknisi-overview > *,
+  .teknisi-notifications > *,
+  .student-account[open] .student-account__menu,
+  .dosen-account[open] .dosen-account__menu,
+  .teknisi-account[open] .teknisi-account__menu,
+  .student-drawer[open],
+  .dosen-drawer[open],
+  .teknisi-drawer[open],
+  .student-drawer[open]::backdrop,
+  .dosen-drawer[open]::backdrop,
+  .teknisi-drawer[open]::backdrop,
+  .dosen-timeline > li,
+  .teknisi-timeline > li,
+  .student-file-preview,
+  .student-form__error,
+  .student-form__success,
+  .dosen-inline-error,
+  .dosen-inline-success,
+  .teknisi-inline-error,
+  .teknisi-inline-success,
+  dialog[open],
+  dialog[open]::backdrop,
+  .student-loading__line,
+  .dosen-loading__bar,
+  .teknisi-loading__bar {
+    animation: none !important;
+  }
+
+  .student-status-list > div:hover,
+  .dosen-status-list > div:hover,
+  .teknisi-status-counts > div:hover,
+  .student-primary-action:hover,
+  .dosen-action--primary:hover,
+  .teknisi-button--primary:hover,
+  .student-nav__link:hover,
+  .dosen-nav__link:hover,
+  .teknisi-nav__link:hover,
+  .student-account[open] summary > svg:last-child,
+  .dosen-account[open] summary > svg:last-child,
+  .teknisi-account[open] summary > svg:last-child {
+    transform: none !important;
+  }
+}

@@ -1,435 +1,339 @@
-﻿
-import DashboardShell from "@/components/dashboard-shell";
-import {
-  ClipboardList,
-  Clock,
-  CheckCircle2,
-  Wrench,
-  XCircle,
-  ArrowRight,
-  MapPin,
-  CalendarDays,
-  AlertTriangle,
-  Activity,
-} from "lucide-react";
 import Link from "next/link";
-import { cookies, headers } from "next/headers";
-import { verifyToken } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import { ArrowUpRight, Bell, Calendar } from "lucide-react";
+import AnimatedCount from "@/components/animated-count";
+import { requireDashboardRole } from "@/lib/dashboard-guard";
+import { getTechnicianDashboardOverview, getUserNotifications } from "@/lib/dashboard-queries";
 
 export const dynamic = "force-dynamic";
 
-export default async function TechnicianDashboard() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
+const STATUS_LABELS: Record<string, string> = {
+  MENUNGGU: "Menunggu",
+  DIPROSES: "Diproses",
+  SELESAI: "Selesai",
+  DITOLAK: "Ditolak",
+};
 
-  if (!token) redirect("/login");
+const STATUS_BADGE_CLASSES: Record<string, string> = {
+  MENUNGGU: "teknisi-badge teknisi-badge--menunggu",
+  DIPROSES: "teknisi-badge teknisi-badge--diproses",
+  SELESAI: "teknisi-badge teknisi-badge--selesai",
+  DITOLAK: "teknisi-badge teknisi-badge--ditolak",
+};
 
-  const user = await verifyToken(token);
+const PRIORITY_LABELS: Record<string, string> = {
+  DARURAT: "Darurat",
+  TINGGI: "Tinggi",
+  SEDANG: "Sedang",
+  RENDAH: "Rendah",
+};
 
-  if (!user || user.role !== "TEKNISI" || typeof user.id !== "string") {
-    redirect("/login");
-  }
+const PRIORITY_BADGE_CLASSES: Record<string, string> = {
+  DARURAT: "teknisi-badge teknisi-badge--darurat",
+  TINGGI: "teknisi-badge teknisi-badge--tinggi",
+  SEDANG: "teknisi-badge teknisi-badge--sedang",
+  RENDAH: "teknisi-badge teknisi-badge--rendah",
+};
 
-  const h = await headers();
-  const host = h.get("host");
-  const protocol = h.get("x-forwarded-proto") || (process.env.VERCEL ? "https" : "http");
-  if (!host) throw new Error("Host tidak ditemukan");
+function shortTaskCode(id: string) {
+  return `#${id.slice(-6).toUpperCase()}`;
+}
 
-  const response = await fetch(`${protocol}://${host}/api/pengaduan`, {
-    headers: { cookie: h.get("cookie") || "" },
-    cache: "no-store",
-  });
-  if (!response.ok) throw new Error("Gagal mengambil tugas teknisi");
+function formatDateChip(date: Date) {
+  return new Intl.DateTimeFormat("id-ID", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+}
 
-  const raw: any = await response.json();
-  if (!Array.isArray(raw)) throw new Error("Format tugas tidak valid");
+function formatDateTime(value: Date | string) {
+  const date = typeof value === "string" ? new Date(value) : value;
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+}
 
-  const assigned: any[] = raw.map((x: any) => ({
-    ...x,
-    createdAt: new Date(x.createdAt),
-    updatedAt: new Date(x.updatedAt),
-  }));
-
-  const total = assigned.length;
-  const menunggu = assigned.filter((x: any) => x.status === "MENUNGGU").length;
-  const diproses = assigned.filter((x: any) => x.status === "DIPROSES").length;
-  const selesai = assigned.filter((x: any) => x.status === "SELESAI").length;
-  const ditolak = assigned.filter((x: any) => x.status === "DITOLAK").length;
-
-  const tugasTerbaru = [...assigned]
-    .sort((a: any, b: any) => b.updatedAt.getTime() - a.updatedAt.getTime())
-    .slice(0, 5);
-
-  const prioritasTinggi = assigned
-    .filter((x: any) => ["MENUNGGU", "DIPROSES"].includes(x.status) && ["TINGGI", "HIGH"].includes(x.priority))
-    .sort((a: any, b: any) => a.createdAt.getTime() - b.createdAt.getTime())
-    .slice(0, 5);
-
-  const completion = total > 0
-    ? Math.round((selesai / total) * 100)
-    : 0;
-
-  const cards = [
-    {
-      label: "Total Tugas",
-      value: total,
-      note: "Seluruh tugas ditugaskan",
-      icon: ClipboardList,
-      color: "bg-blue-50 text-blue-600",
-    },
-    {
-      label: "Menunggu",
-      value: menunggu,
-      note: "Belum mulai dikerjakan",
-      icon: Clock,
-      color: "bg-amber-50 text-amber-600",
-    },
-    {
-      label: "Dalam Proses",
-      value: diproses,
-      note: "Sedang dalam perbaikan",
-      icon: Wrench,
-      color: "bg-indigo-50 text-indigo-600",
-    },
-    {
-      label: "Selesai",
-      value: selesai,
-      note: "Pekerjaan dituntaskan",
-      icon: CheckCircle2,
-      color: "bg-emerald-50 text-emerald-600",
-    },
-    {
-      label: "Ditolak",
-      value: ditolak,
-      note: "Tugas berstatus ditolak",
-      icon: XCircle,
-      color: "bg-red-50 text-red-600",
-    },
-  ];
-
-  const statusStyle: Record<string, string> = {
-    MENUNGGU: "bg-amber-50 text-amber-700",
-    DIPROSES: "bg-blue-50 text-blue-700",
-    SELESAI: "bg-emerald-50 text-emerald-700",
-    DITOLAK: "bg-red-50 text-red-700",
-  };
-
-  const statusLabel: Record<string, string> = {
-    MENUNGGU: "Menunggu",
-    DIPROSES: "Diproses",
-    SELESAI: "Selesai",
-    DITOLAK: "Ditolak",
-  };
-
-  const priorityLabel: Record<string, string> = {
-    TINGGI: "Tinggi",
-    HIGH: "Tinggi",
-    SEDANG: "Sedang",
-    MEDIUM: "Sedang",
-    RENDAH: "Rendah",
-    LOW: "Rendah",
-  };
-
-  const formatDate = (date: Date) =>
-    new Intl.DateTimeFormat("id-ID", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-
+function OverviewError() {
   return (
-    <DashboardShell role="teknisi">
-      <div className="space-y-7">
-
-        {/* HEADER */}
-        <section className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="text-sm font-semibold tracking-wider text-blue-600">
-              AREA TEKNISI
-            </div>
-
-            <h1 className="mt-1 text-3xl font-bold text-slate-800">
-              Dashboard Teknisi
-            </h1>
-
-            <p className="mt-2 text-sm text-slate-500">
-              Pantau tugas dan perkembangan perbaikan fasilitas
-              yang ditugaskan kepada Anda.
-            </p>
-          </div>
-
-          <Link
-            href="/teknisi/tugas"
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-700"
-          >
-            Lihat Tugas
-            <ArrowRight size={17} />
-          </Link>
-        </section>
-
-        {/* STATISTIK */}
-        <section>
-          <div className="mb-4">
-            <h2 className="text-lg font-bold text-slate-800">
-              Ringkasan Pekerjaan
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Statistik berdasarkan tugas yang diberikan kepada akun Anda.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-            {cards.map((card) => {
-              const Icon = card.icon;
-
-              return (
-                <div
-                  key={card.label}
-                  className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className={`rounded-xl p-3 ${card.color}`}>
-                      <Icon size={22} />
-                    </div>
-
-                    <span className="text-3xl font-bold text-slate-800">
-                      {card.value}
-                    </span>
-                  </div>
-
-                  <h3 className="mt-4 font-semibold text-slate-700">
-                    {card.label}
-                  </h3>
-
-                  <p className="mt-1 text-xs text-slate-500">
-                    {card.note}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* PROGRES PEKERJAAN */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-6">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <Activity size={20} className="text-blue-600" />
-                <h2 className="text-lg font-bold text-slate-800">
-                  Progres Penyelesaian
-                </h2>
-              </div>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Persentase tugas yang sudah diselesaikan.
-              </p>
-            </div>
-
-            <span className="text-3xl font-bold text-emerald-600">
-              {completion}%
-            </span>
-          </div>
-
-          <div className="mt-5 h-4 overflow-hidden rounded-full bg-slate-100">
-            <div
-              className="h-full rounded-full bg-emerald-500 transition-all"
-              style={{ width: `${completion}%` }}
-            />
-          </div>
-
-          <div className="mt-3 flex justify-between text-sm text-slate-500">
-            <span>{selesai} tugas selesai</span>
-            <span>{total} total tugas</span>
-          </div>
-        </section>
-
-        {/* PRIORITAS */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-5">
-            <div>
-              <div className="flex items-center gap-2">
-                <AlertTriangle size={19} className="text-amber-600" />
-                <h2 className="text-lg font-bold text-slate-800">
-                  Prioritas Pekerjaan
-                </h2>
-              </div>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Tugas prioritas tinggi yang belum selesai.
-              </p>
-            </div>
-
-            <Link
-              href="/teknisi/tugas"
-              className="text-sm font-semibold text-blue-600 hover:text-blue-800"
-            >
-              Lihat Semua
-            </Link>
-          </div>
-
-          {prioritasTinggi.length === 0 ? (
-            <div className="p-8 text-center">
-              <CheckCircle2
-                size={34}
-                className="mx-auto text-emerald-500"
-              />
-
-              <p className="mt-3 font-semibold text-slate-700">
-                Tidak Ada Prioritas Tinggi
-              </p>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Belum ada tugas prioritas tinggi yang perlu ditindaklanjuti.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {prioritasTinggi.map((task) => (
-                <div
-                  key={task.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-5"
-                >
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-semibold text-slate-800">
-                      {task.title}
-                    </h3>
-
-                    <p className="mt-1 flex items-center gap-1 text-sm text-slate-500">
-                      <MapPin size={14} />
-                      {task.facility?.name || task.location}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-400">
-                      Dibuat {formatDate(task.createdAt)}
-                    </p>
-                  </div>
-
-                  <span className="rounded-full bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700">
-                    Prioritas Tinggi
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* TUGAS TERBARU */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
-            <div>
-              <h2 className="text-lg font-bold text-slate-800">
-                Tugas Terbaru
-              </h2>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Lima tugas terakhir berdasarkan pembaruan data.
-              </p>
-            </div>
-
-            <Link
-              href="/teknisi/tugas"
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100"
-            >
-              Buka Tugas
-              <ArrowRight size={16} />
-            </Link>
-          </div>
-
-          {tugasTerbaru.length === 0 ? (
-            <div className="p-10 text-center">
-              <ClipboardList
-                size={36}
-                className="mx-auto text-slate-300"
-              />
-
-              <h3 className="mt-3 font-semibold text-slate-700">
-                Belum Ada Tugas
-              </h3>
-
-              <p className="mt-1 text-sm text-slate-500">
-                Belum ada pengaduan yang ditugaskan kepada Anda.
-              </p>
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {tugasTerbaru.map((task) => (
-                <div
-                  key={task.id}
-                  className="flex flex-wrap items-center justify-between gap-4 p-5 transition hover:bg-slate-50"
-                >
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-semibold text-slate-800">
-                      {task.title}
-                    </h3>
-
-                    <p className="mt-1 flex items-center gap-1 text-sm text-slate-500">
-                      <MapPin size={14} />
-                      {task.facility?.name || task.location}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-400">
-                      Pelapor: {task.reporter.name}
-                    </p>
-
-                    <p className="mt-1 flex items-center gap-1 text-xs text-slate-400">
-                      <CalendarDays size={13} />
-                      Diperbarui {formatDate(task.updatedAt)}
-                    </p>
-                  </div>
-
-                  <span
-                    className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
-                      statusStyle[task.status] ||
-                      "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {statusLabel[task.status] || task.status}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-
-        {/* INFORMASI */}
-        <section className="rounded-2xl border border-blue-100 bg-blue-50 p-5">
-          <div className="flex items-start gap-3">
-            <Activity
-              size={21}
-              className="mt-0.5 text-blue-600"
-            />
-
-            <div>
-              <h2 className="font-bold text-slate-800">
-                Informasi Pekerjaan Teknisi
-              </h2>
-
-              <p className="mt-1 text-sm leading-6 text-slate-600">
-                Gunakan menu Tugas Perbaikan untuk melihat detail
-                kerusakan, memperbarui status pengerjaan, dan mengisi
-                laporan hasil perbaikan. Pastikan setiap pekerjaan
-                diperbarui sesuai kondisi sebenarnya.
-              </p>
-
-              <Link
-                href="/teknisi/tugas"
-                className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-900"
-              >
-                Kelola Tugas Perbaikan
-                <ArrowRight size={16} />
-              </Link>
-            </div>
-          </div>
-        </section>
-
-      </div>
-    </DashboardShell>
+    <section className="teknisi-error" role="alert">
+      <h1>Ringkasan Teknisi Tidak Dapat Dimuat</h1>
+      <p>Terjadi kendala saat mengambil data tugas yang ditugaskan kepada akun Anda.</p>
+      <Link className="teknisi-button teknisi-button--secondary teknisi-button--sm" href="/teknisi">
+        Muat ulang halaman
+      </Link>
+    </section>
   );
 }
 
+export default async function TechnicianOverviewPage() {
+  try {
+    const user = await requireDashboardRole("TEKNISI");
+    const [overview, notificationData] = await Promise.all([
+      getTechnicianDashboardOverview(user.id),
+      getUserNotifications(user.id, 4),
+    ]);
 
+    const { summary, attentionTasks, recentTasks } = overview;
+    const { notifications, unreadCount } = notificationData;
+
+    return (
+      <div className="teknisi-overview">
+        <header className="teknisi-page-heading">
+          <div className="teknisi-page-heading__copy">
+            <p className="teknisi-eyebrow">Ruang kerja teknisi</p>
+            <h1>
+              Selamat datang, <span>{user.name}</span>
+            </h1>
+            <p className="teknisi-page-heading__desc">
+              Pantau tugas pemeliharaan yang ditugaskan kepada Anda, prioritaskan penanganan mendesak, dan laporkan progres lapangan.
+            </p>
+          </div>
+          <div className="teknisi-page-heading__actions">
+            <span className="teknisi-date-chip">
+              <Calendar size={14} aria-hidden="true" />
+              {formatDateChip(new Date())}
+            </span>
+            <Link className="teknisi-button teknisi-button--primary" href="/teknisi/tugas">
+              Buka tugas saya
+              <ArrowUpRight size={15} aria-hidden="true" />
+            </Link>
+          </div>
+        </header>
+
+        <section className="teknisi-kpi-grid" aria-label="Ringkasan beban tugas teknisi">
+          <article className="teknisi-kpi-card">
+            <div className="teknisi-kpi-card__top">
+              <span className="teknisi-kpi-card__label">Total tugas</span>
+              <span className="teknisi-kpi-card__dot" aria-hidden="true" />
+            </div>
+            <p className="teknisi-kpi-card__value">
+              <AnimatedCount value={summary.total} />
+            </p>
+            <p className="teknisi-kpi-card__meta">
+              {summary.ditolak > 0
+                ? `${summary.ditolak} laporan ditutup/ditolak`
+                : "Seluruh pengaduan yang ditugaskan"}
+            </p>
+          </article>
+
+          <article className="teknisi-kpi-card">
+            <div className="teknisi-kpi-card__top">
+              <span className="teknisi-kpi-card__label">Menunggu</span>
+              <span className="teknisi-kpi-card__dot teknisi-kpi-card__dot--amber" aria-hidden="true" />
+            </div>
+            <p className="teknisi-kpi-card__value">
+              <AnimatedCount value={summary.menunggu} />
+            </p>
+            <p className="teknisi-kpi-card__meta">Perlu pemeriksaan awal teknisi</p>
+          </article>
+
+          <article className="teknisi-kpi-card">
+            <div className="teknisi-kpi-card__top">
+              <span className="teknisi-kpi-card__label">Dalam proses</span>
+              <span className="teknisi-kpi-card__dot teknisi-kpi-card__dot--blue" aria-hidden="true" />
+            </div>
+            <p className="teknisi-kpi-card__value">
+              <AnimatedCount value={summary.diproses} />
+            </p>
+            <p className="teknisi-kpi-card__meta">Sedang dikerjakan di lapangan</p>
+          </article>
+
+          <article className="teknisi-kpi-card">
+            <div className="teknisi-kpi-card__top">
+              <span className="teknisi-kpi-card__label">Selesai</span>
+              <span className="teknisi-kpi-card__dot teknisi-kpi-card__dot--teal" aria-hidden="true" />
+            </div>
+            <p className="teknisi-kpi-card__value">
+              <AnimatedCount value={summary.selesai} />
+            </p>
+            <p className="teknisi-kpi-card__meta">Tuntas dengan dokumentasi hasil</p>
+          </article>
+        </section>
+
+        <div className="teknisi-overview-grid">
+          <section
+            className="teknisi-panel teknisi-panel--flush"
+            aria-labelledby="teknisi-priority-heading"
+          >
+            <div className="teknisi-panel__head">
+              <div>
+                <h2 id="teknisi-priority-heading">Tugas prioritas lapangan</h2>
+                <p className="teknisi-panel__sub">
+                  Penugasan aktif berstatus menunggu atau diproses yang diurutkan menurut urgensi.
+                </p>
+              </div>
+              <Link className="teknisi-text-link" href="/teknisi/tugas">
+                Semua tugas
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+
+            {attentionTasks.length === 0 ? (
+              <div style={{ padding: "20px" }}>
+                <div className="teknisi-empty">
+                  Belum ada tugas aktif yang perlu segera ditindaklanjuti.
+                </div>
+              </div>
+            ) : (
+              <div className="teknisi-table-scroll">
+                <table className="teknisi-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Kode</th>
+                      <th scope="col">Pengaduan &amp; lokasi</th>
+                      <th scope="col">Prioritas</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Tindakan</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {attentionTasks.map((task) => {
+                      const lokasi = task.facility?.location ?? task.location;
+                      return (
+                        <tr key={task.id}>
+                          <td>
+                            <span className="teknisi-code">{shortTaskCode(task.id)}</span>
+                          </td>
+                          <td>
+                            <div className="teknisi-table__title">{task.title}</div>
+                            <div className="teknisi-table__sub">
+                              {task.category} · {lokasi}
+                            </div>
+                          </td>
+                          <td>
+                            <span
+                              className={
+                                PRIORITY_BADGE_CLASSES[task.priority] ?? "teknisi-badge"
+                              }
+                            >
+                              {PRIORITY_LABELS[task.priority] ?? task.priority}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              className={
+                                STATUS_BADGE_CLASSES[task.status] ?? "teknisi-badge"
+                              }
+                            >
+                              {STATUS_LABELS[task.status] ?? task.status}
+                            </span>
+                          </td>
+                          <td>
+                            <Link
+                              className="teknisi-button teknisi-button--secondary teknisi-button--sm"
+                              href={`/teknisi/tugas?pengaduan=${encodeURIComponent(task.id)}`}
+                            >
+                              Tangani
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <div style={{ display: "grid", gap: "18px" }}>
+            <section className="teknisi-panel" aria-labelledby="teknisi-recent-heading">
+              <div className="teknisi-panel__head">
+                <div>
+                  <h2 id="teknisi-recent-heading">Pembaruan terbaru</h2>
+                  <p className="teknisi-panel__sub">Aktivitas terakhir dari tugas Anda.</p>
+                </div>
+              </div>
+
+              {recentTasks.length === 0 ? (
+                <div className="teknisi-empty">Belum ada tugas yang ditugaskan.</div>
+              ) : (
+                <ul className="teknisi-compact-list">
+                  {recentTasks.map((task) => (
+                    <li key={task.id} className="teknisi-compact-item">
+                      <div className="teknisi-compact-item__top">
+                        <Link
+                          className="teknisi-compact-item__title"
+                          href={`/teknisi/tugas?pengaduan=${encodeURIComponent(task.id)}`}
+                        >
+                          {task.title}
+                        </Link>
+                        <span
+                          className={
+                            STATUS_BADGE_CLASSES[task.status] ?? "teknisi-badge"
+                          }
+                        >
+                          {STATUS_LABELS[task.status] ?? task.status}
+                        </span>
+                      </div>
+                      <p className="teknisi-compact-item__meta">
+                        {shortTaskCode(task.id)} · {task.facility?.location ?? task.location} ·{" "}
+                        {formatDateTime(task.updatedAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="teknisi-panel" aria-labelledby="teknisi-notif-heading">
+              <div className="teknisi-panel__head">
+                <div>
+                  <h2 id="teknisi-notif-heading">Notifikasi tugas</h2>
+                  <p className="teknisi-panel__sub">
+                    {unreadCount > 0
+                      ? `${unreadCount} notifikasi belum dibaca`
+                      : "Semua notifikasi telah dibaca"}
+                  </p>
+                </div>
+                <Link className="teknisi-text-link" href="/teknisi/notifikasi">
+                  <Bell size={14} aria-hidden="true" />
+                  Buka semua
+                </Link>
+              </div>
+
+              {notifications.length === 0 ? (
+                <div className="teknisi-empty">Belum ada notifikasi tugas.</div>
+              ) : (
+                <ul className="teknisi-compact-list">
+                  {notifications.map((item) => {
+                    const targetHref = item.complaint
+                      ? `/teknisi/tugas?pengaduan=${encodeURIComponent(item.complaint.id)}&notifikasi=${encodeURIComponent(item.id)}`
+                      : "/teknisi/notifikasi";
+
+                    return (
+                      <li key={item.id} className="teknisi-compact-item">
+                        <div className="teknisi-compact-item__top">
+                          <Link className="teknisi-compact-item__title" href={targetHref}>
+                            {item.title}
+                          </Link>
+                          {!item.isRead ? (
+                            <span className="teknisi-badge teknisi-badge--info">Baru</span>
+                          ) : null}
+                        </div>
+                        <p className="teknisi-compact-item__meta">{item.message}</p>
+                        <p className="teknisi-compact-item__meta">
+                          {formatDateTime(item.createdAt)}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  } catch (error) {
+    console.error("Technician overview error:", error);
+    return <OverviewError />;
+  }
+}

@@ -1,56 +1,58 @@
 
+import { createServerClient } from "@supabase/ssr";
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken } from "@/lib/auth";
 
-const roleRoutes: Record<string, string> = {
-  ADMIN: "/admin",
-  MAHASISWA: "/mahasiswa",
-  DOSEN: "/dosen",
-  TEKNISI: "/teknisi",
-};
+export async function middleware(request: NextRequest) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
-export async function middleware(req: NextRequest) {
-  const pathname = req.nextUrl.pathname;
-
-  const requiredRole = Object.keys(roleRoutes).find((role) =>
-    pathname.startsWith(roleRoutes[role])
-  );
-
-  // Halaman di luar area dashboard tidak diperiksa middleware ini.
-  if (!requiredRole) {
-    return NextResponse.next();
+  if (!supabaseUrl || !supabaseKey) {
+    console.error("Konfigurasi Supabase middleware belum lengkap.");
+    return NextResponse.redirect(new URL("/login", request.url));
   }
 
-  const token = req.cookies.get("siperfa-token")?.value;
+  let response = NextResponse.next({
+    request,
+  });
 
-  // Pengguna belum login.
-  if (!token) {
-    return NextResponse.redirect(new URL("/login", req.url));
+  const supabase = createServerClient(supabaseUrl, supabaseKey, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => {
+          request.cookies.set(name, value);
+        });
+
+        response = NextResponse.next({
+          request,
+        });
+
+        cookiesToSet.forEach(({ name, value, options }) => {
+          response.cookies.set(name, value, options);
+        });
+      },
+    },
+  });
+
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+
+  if (error || !user || !user.email_confirmed_at) {
+    const loginUrl = new URL("/login", request.url);
+    const redirectResponse = NextResponse.redirect(loginUrl);
+
+    response.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie);
+    });
+
+    return redirectResponse;
   }
 
-  // Verifikasi keaslian dan masa berlaku token.
-  const payload = await verifyToken(token);
-
-  if (!payload || typeof payload.role !== "string" || !payload.id) {
-    const response = NextResponse.redirect(new URL("/login", req.url));
-    response.cookies.delete("siperfa-token");
-    return response;
-  }
-
-  // Role pengguna tidak sesuai dengan halaman yang diakses.
-  const destination = roleRoutes[payload.role];
-
-  if (!destination) {
-    const response = NextResponse.redirect(new URL("/login", req.url));
-    response.cookies.delete("siperfa-token");
-    return response;
-  }
-
-  if (payload.role !== requiredRole) {
-    return NextResponse.redirect(new URL(destination, req.url));
-  }
-
-  return NextResponse.next();
+  return response;
 }
 
 export const config = {

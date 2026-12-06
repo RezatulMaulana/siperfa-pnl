@@ -1,26 +1,26 @@
-
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import PaginationControls from "@/components/pagination-controls";
 import {
-  Search,
-  Plus,
-  Pencil,
-  Trash2,
-  Users,
-  ShieldCheck,
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
+  Filter,
   GraduationCap,
+  KeyRound,
+  Mail,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Trash2,
   UserRound,
+  Users,
   Wrench,
   X,
-  CheckCircle2,
-  AlertTriangle,
-  RefreshCw,
-  Filter,
-  Mail,
-  CalendarDays,
-  ClipboardList,
-  KeyRound,
 } from "lucide-react";
 
 type UserRole = "ADMIN" | "MAHASISWA" | "DOSEN" | "TEKNISI";
@@ -61,29 +61,16 @@ const emptyForm = {
 };
 
 function roleLabel(role: string) {
-  return (
-    roleOptions.find((item) => item.value === role)?.label ?? role
-  );
+  return roleOptions.find((item) => item.value === role)?.label ?? role;
 }
 
-function roleStyle(role: string) {
-  switch (role) {
-    case "ADMIN":
-      return "bg-purple-100 text-purple-700";
-    case "DOSEN":
-      return "bg-blue-100 text-blue-700";
-    case "TEKNISI":
-      return "bg-orange-100 text-orange-700";
-    default:
-      return "bg-green-100 text-green-700";
-  }
+function roleBadgeClass(role: string) {
+  return `admin-badge admin-badge--${role.toLowerCase()}`;
 }
 
 function formatDate(value: string) {
   if (!value) return "-";
-
   const date = new Date(value);
-
   if (Number.isNaN(date.getTime())) return "-";
 
   return date.toLocaleString("id-ID", {
@@ -103,23 +90,52 @@ function getTotalActivity(user: UserData) {
   );
 }
 
-export default function UserManager({
-  initialUsers,
-  currentAdminId,
-}: Props) {
+export default function UserManager({ initialUsers, currentAdminId }: Props) {
   const [users, setUsers] = useState<UserData[]>(initialUsers);
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("SEMUA");
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<UserData | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UserData | null>(null);
 
   const [form, setForm] = useState(emptyForm);
   const [loading, setLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const formDialogRef = useRef<HTMLDialogElement>(null);
+  const formCloseRef = useRef<HTMLButtonElement>(null);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const dialog = formDialogRef.current;
+    if (!dialog) return;
+
+    if (modalOpen && !dialog.open) {
+      dialog.showModal();
+      formCloseRef.current?.focus();
+    } else if (!modalOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [modalOpen]);
+
+  useEffect(() => {
+    const dialog = deleteDialogRef.current;
+    if (!dialog) return;
+
+    if (deleteTarget && !dialog.open) {
+      dialog.showModal();
+      cancelDeleteRef.current?.focus();
+    } else if (!deleteTarget && dialog.open) {
+      dialog.close();
+    }
+  }, [deleteTarget]);
 
   const stats = useMemo(
     () => ({
@@ -150,12 +166,22 @@ export default function UserManager({
         user.email.toLowerCase().includes(keyword) ||
         user.id.toLowerCase().includes(keyword);
 
-      const matchRole =
-        roleFilter === "SEMUA" || user.role === roleFilter;
+      const matchRole = roleFilter === "SEMUA" || user.role === roleFilter;
 
       return matchSearch && matchRole;
     });
   }, [users, search, roleFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedUsers = useMemo(
+    () =>
+      filteredUsers.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+      ),
+    [filteredUsers, currentPage, pageSize]
+  );
 
   function openAdd() {
     setEditing(null);
@@ -200,9 +226,7 @@ export default function UserManager({
       setUsers(result.users ?? []);
       setMessage("Data pengguna berhasil diperbarui.");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Terjadi kesalahan."
-      );
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     } finally {
       setRefreshing(false);
     }
@@ -243,9 +267,7 @@ export default function UserManager({
       if (editing) {
         setUsers((current) =>
           current.map((user) =>
-            user.id === editing.id
-              ? result.user
-              : user
+            user.id === editing.id ? result.user : user
           )
         );
       } else {
@@ -257,29 +279,28 @@ export default function UserManager({
       setForm({ ...emptyForm });
       setMessage(result.message || "Data pengguna berhasil disimpan.");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Terjadi kesalahan."
-      );
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
     } finally {
       setLoading(false);
     }
   }
 
-  async function deleteUser(user: UserData) {
+  function requestDeleteUser(user: UserData) {
     if (user.id === currentAdminId) {
       setError("Anda tidak dapat menghapus akun sendiri.");
       return;
     }
 
-    const confirmed = window.confirm(
-      `Apakah Anda yakin ingin menghapus akun "${user.name}"?\n\nData pengguna yang masih memiliki riwayat tidak dapat dihapus.`
-    );
-
-    if (!confirmed) return;
-
     setError("");
     setMessage("");
+    setDeleteTarget(user);
+  }
 
+  async function confirmDeleteUser() {
+    const user = deleteTarget;
+    if (!user || deleting) return;
+
+    setDeleting(true);
     try {
       const response = await fetch("/api/pengguna", {
         method: "DELETE",
@@ -292,197 +313,227 @@ export default function UserManager({
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          result.message || "Gagal menghapus pengguna."
-        );
+        throw new Error(result.message || "Gagal menghapus pengguna.");
       }
 
-      setUsers((current) =>
-        current.filter((item) => item.id !== user.id)
-      );
+      setUsers((current) => current.filter((item) => item.id !== user.id));
 
       setMessage(result.message || "Pengguna berhasil dihapus.");
+      setDeleteTarget(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Terjadi kesalahan."
-      );
+      setError(err instanceof Error ? err.message : "Terjadi kesalahan.");
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   }
 
   function resetFilters() {
     setSearch("");
     setRoleFilter("SEMUA");
+    setPage(1);
   }
 
+  const statItems = [
+    {
+      title: "Total pengguna",
+      value: stats.total,
+      icon: Users,
+      iconClass: "admin-kpi-card__icon--blue",
+    },
+    {
+      title: "Administrator",
+      value: stats.admin,
+      icon: ShieldCheck,
+      iconClass: "admin-kpi-card__icon--maroon",
+    },
+    {
+      title: "Mahasiswa",
+      value: stats.mahasiswa,
+      icon: GraduationCap,
+      iconClass: "",
+    },
+    {
+      title: "Dosen",
+      value: stats.dosen,
+      icon: UserRound,
+      iconClass: "admin-kpi-card__icon--blue",
+    },
+    {
+      title: "Teknisi",
+      value: stats.teknisi,
+      icon: Wrench,
+      iconClass: "admin-kpi-card__icon--teal",
+    },
+  ];
+
+  const hasActiveFilter = Boolean(search.trim()) || roleFilter !== "SEMUA";
+
   return (
-    <div className="space-y-6">
-      {/* NOTIFIKASI */}
-      {message && (
-        <div className="flex items-center gap-2 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-700">
-          <CheckCircle2 size={18} className="shrink-0" />
-          <span>{message}</span>
+    <>
+      {message ? (
+        <div
+          className="admin-alert admin-alert--success"
+          role="status"
+          aria-live="polite"
+        >
+          <span className="inline-flex items-center gap-2">
+            <CheckCircle2 size={16} aria-hidden="true" />
+            <span>{message}</span>
+          </span>
           <button
-            className="ml-auto"
+            type="button"
+            className="admin-icon-btn"
+            style={{ width: "28px", height: "28px" }}
             onClick={() => setMessage("")}
             aria-label="Tutup notifikasi"
           >
-            <X size={16} />
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
-      )}
+      ) : null}
 
-      {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-          <AlertTriangle size={18} className="shrink-0" />
-          <span>{error}</span>
+      {error ? (
+        <div className="admin-alert admin-alert--error" role="alert">
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle size={16} aria-hidden="true" />
+            <span>{error}</span>
+          </span>
           <button
-            className="ml-auto"
+            type="button"
+            className="admin-icon-btn"
+            style={{ width: "28px", height: "28px" }}
             onClick={() => setError("")}
             aria-label="Tutup pesan kesalahan"
           >
-            <X size={16} />
+            <X size={14} aria-hidden="true" />
           </button>
         </div>
-      )}
+      ) : null}
 
-      {/* STATISTIK */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <StatCard
-          title="Total Pengguna"
-          value={stats.total}
-          icon={<Users size={22} />}
-          color="blue"
-        />
+      <section
+        className="admin-kpi-grid admin-kpi-grid--5"
+        aria-label="Statistik pengguna per role"
+      >
+        {statItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <div className="admin-kpi-card" key={item.title}>
+              <div className="admin-kpi-card__top">
+                <span className="admin-kpi-card__label">{item.title}</span>
+                <span
+                  className={`admin-kpi-card__icon ${item.iconClass}`}
+                  aria-hidden="true"
+                >
+                  <Icon size={16} />
+                </span>
+              </div>
+              <p className="admin-kpi-card__value">{item.value}</p>
+            </div>
+          );
+        })}
+      </section>
 
-        <StatCard
-          title="Administrator"
-          value={stats.admin}
-          icon={<ShieldCheck size={22} />}
-          color="purple"
-        />
-
-        <StatCard
-          title="Mahasiswa"
-          value={stats.mahasiswa}
-          icon={<GraduationCap size={22} />}
-          color="green"
-        />
-
-        <StatCard
-          title="Dosen"
-          value={stats.dosen}
-          icon={<UserRound size={22} />}
-          color="blue"
-        />
-
-        <StatCard
-          title="Teknisi"
-          value={stats.teknisi}
-          icon={<Wrench size={22} />}
-          color="orange"
-        />
-      </div>
-
-      {/* REKAP ROLE */}
-      <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="mb-5 flex items-center gap-3">
-          <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
-            <Users size={21} />
-          </div>
-
+      <section className="admin-panel">
+        <div className="admin-panel__head">
           <div>
-            <h3 className="font-bold text-gray-800">
-              Rekapitulasi Pengguna
-            </h3>
-            <p className="text-xs text-gray-500">
-              Jumlah akun berdasarkan hak akses masing-masing.
+            <h2>Rekapitulasi Pengguna</h2>
+            <p className="admin-panel__sub">
+              Pilih peran untuk menyaring akun sesuai hak aksesnya.
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="admin-chip-grid">
           {roleStats.map((item) => (
             <button
               key={item.value}
               type="button"
-              onClick={() =>
+              aria-pressed={roleFilter === item.value}
+              onClick={() => {
                 setRoleFilter(
                   roleFilter === item.value ? "SEMUA" : item.value
-                )
-              }
-              className={`rounded-xl border p-4 text-left transition ${
-                roleFilter === item.value
-                  ? "border-blue-400 bg-blue-50"
-                  : "border-gray-100 bg-gray-50 hover:border-blue-200 hover:bg-blue-50"
-              }`}
+                );
+                setPage(1);
+              }}
+              className="admin-chip-tile"
             >
-              <p className="text-xs text-gray-500">{item.label}</p>
-              <p className="mt-2 text-2xl font-bold text-gray-800">
-                {item.total}
-              </p>
-              <p className="mt-1 text-[11px] text-gray-400">
-                Akun terdaftar
-              </p>
+              <span className="admin-chip-tile__label">{item.label}</span>
+              <span className="admin-chip-tile__value">{item.total}</span>
+              <span className="admin-table-sub">Akun terdaftar</span>
             </button>
           ))}
         </div>
       </section>
 
-      {/* DAFTAR PENGGUNA */}
-      <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex flex-col justify-between gap-4 border-b border-gray-100 p-5 md:flex-row md:items-center">
+      <section className="admin-panel">
+        <div className="admin-panel__head">
           <div>
-            <h2 className="text-lg font-bold text-gray-800">
-              Daftar Pengguna
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
+            <h2>Daftar Pengguna</h2>
+            <p className="admin-panel__sub">
               Kelola akun dan hak akses pengguna SIPERFA-PNL.
             </p>
           </div>
 
           <div className="flex flex-wrap gap-2">
             <button
+              type="button"
               onClick={refreshUsers}
               disabled={refreshing}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-50"
+              className="admin-btn admin-btn--secondary"
             >
               <RefreshCw
-                size={16}
+                size={15}
                 className={refreshing ? "animate-spin" : ""}
+                aria-hidden="true"
               />
               Perbarui
             </button>
 
             <button
+              type="button"
               onClick={openAdd}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+              className="admin-btn admin-btn--primary"
             >
-              <Plus size={17} />
+              <Plus size={15} aria-hidden="true" />
               Tambah Pengguna
             </button>
           </div>
         </div>
 
-        {/* PENCARIAN DAN FILTER */}
-        <div className="grid grid-cols-1 gap-3 p-5 md:grid-cols-3">
-          <div className="relative md:col-span-2">
-            <Search
-              size={18}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-            />
-
+        <div className="admin-toolbar">
+          <div className="admin-search-box">
+            <Search size={16} aria-hidden="true" />
+            <label htmlFor="admin-user-search" className="admin-visually-hidden">
+              Cari nama, email, atau ID pengguna
+            </label>
             <input
+              id="admin-user-search"
+              type="search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               placeholder="Cari nama, email, atau ID pengguna..."
-              className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-blue-500"
+              className="admin-input"
             />
           </div>
 
+          <label
+            htmlFor="admin-user-role-filter"
+            className="admin-visually-hidden"
+          >
+            Filter pengguna berdasarkan peran
+          </label>
           <select
+            id="admin-user-role-filter"
             value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setPage(1);
+            }}
+            className="admin-select admin-select--auto"
           >
             <option value="SEMUA">Semua Role</option>
             {roleOptions.map((item) => (
@@ -493,271 +544,328 @@ export default function UserManager({
           </select>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 px-5 pb-4">
-          <div className="flex items-center gap-2 text-xs text-gray-500">
-            <Filter size={14} />
+        <div className="admin-filter-bar">
+          <div className="inline-flex items-center gap-2">
+            <Filter size={13} aria-hidden="true" />
             <span>Filter role:</span>
-            <span className="font-semibold text-gray-700">
+            <strong style={{ color: "var(--admin-navy)" }}>
               {roleFilter === "SEMUA"
                 ? "Semua Pengguna"
                 : roleLabel(roleFilter)}
-            </span>
+            </strong>
           </div>
 
-          <button
-            onClick={resetFilters}
-            className="text-xs font-semibold text-blue-600 hover:text-blue-800"
-          >
-            Reset Filter
-          </button>
+          {hasActiveFilter ? (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="admin-text-link"
+              style={{ border: 0, background: "transparent", cursor: "pointer" }}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Reset Filter
+            </button>
+          ) : null}
         </div>
 
-        {/* TABEL */}
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[950px] text-left text-sm">
-            <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+        <div
+          className="admin-table-scroll"
+          role="region"
+          aria-label="Tabel daftar pengguna"
+          tabIndex={0}
+        >
+          <table className="admin-data-table" style={{ minWidth: "920px" }}>
+            <thead>
               <tr>
-                <th className="px-5 py-4">No.</th>
-                <th className="px-5 py-4">Nama Pengguna</th>
-                <th className="px-5 py-4">Email</th>
-                <th className="px-5 py-4">Role</th>
-                <th className="px-5 py-4">Aktivitas</th>
-                <th className="px-5 py-4">Terdaftar</th>
-                <th className="px-5 py-4">Status</th>
-                <th className="px-5 py-4">Aksi</th>
+                <th scope="col">No.</th>
+                <th scope="col">Nama Pengguna</th>
+                <th scope="col">Email</th>
+                <th scope="col">Role</th>
+                <th scope="col">Aktivitas</th>
+                <th scope="col">Terdaftar</th>
+                <th scope="col">Status</th>
+                <th scope="col">Aksi</th>
               </tr>
             </thead>
 
-            <tbody className="divide-y divide-gray-100">
-              {filteredUsers.map((user, index) => (
-                <tr key={user.id} className="hover:bg-gray-50">
-                  <td className="px-5 py-4 text-gray-500">
-                    {index + 1}
+            <tbody>
+              {paginatedUsers.map((user, index) => (
+                <tr key={user.id}>
+                  <td style={{ color: "var(--admin-muted)" }}>
+                    {(currentPage - 1) * pageSize + index + 1}
                   </td>
 
-                  <td className="px-5 py-4">
-                    <div className="font-semibold text-gray-800">
-                      {user.name}
-                    </div>
-                    <div className="mt-1 max-w-[180px] truncate text-[11px] text-gray-400">
+                  <td>
+                    <div className="admin-table-title">{user.name}</div>
+                    <div className="admin-table-sub max-w-[180px] truncate">
                       ID: {user.id}
                     </div>
                   </td>
 
-                  <td className="px-5 py-4 text-gray-600">
-                    <div className="flex items-center gap-2">
-                      <Mail size={14} className="text-gray-400" />
+                  <td>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Mail
+                        size={13}
+                        style={{ color: "var(--admin-muted)" }}
+                        aria-hidden="true"
+                      />
                       {user.email}
-                    </div>
+                    </span>
                   </td>
 
-                  <td className="px-5 py-4">
-                    <span
-                      className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${roleStyle(
-                        user.role
-                      )}`}
-                    >
+                  <td>
+                    <span className={roleBadgeClass(user.role)}>
                       {roleLabel(user.role)}
                     </span>
                   </td>
 
-                  <td className="px-5 py-4 text-gray-600">
-                    <div className="flex items-center gap-2">
+                  <td>
+                    <span className="inline-flex items-center gap-1.5 tabular-nums">
                       <ClipboardList
-                        size={15}
-                        className="text-gray-400"
+                        size={14}
+                        style={{ color: "var(--admin-muted)" }}
+                        aria-hidden="true"
                       />
                       {getTotalActivity(user)}
-                    </div>
+                    </span>
                   </td>
 
-                  <td className="px-5 py-4 text-xs text-gray-500">
+                  <td style={{ whiteSpace: "nowrap", fontSize: "12px", color: "var(--admin-muted)" }}>
                     {formatDate(user.createdAt)}
                   </td>
 
-                  <td className="px-5 py-4">
-                    <span className="inline-flex rounded-full bg-green-100 px-3 py-1 text-xs font-semibold text-green-700">
+                  <td>
+                    <span className="admin-badge admin-badge--selesai">
                       Aktif
                     </span>
                   </td>
 
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-2">
+                  <td>
+                    <div className="flex items-center gap-1.5">
                       <button
+                        type="button"
                         onClick={() => openEdit(user)}
+                        aria-label={`Edit pengguna ${user.name}`}
+                        className="admin-icon-btn"
                         title="Edit pengguna"
-                        className="rounded-lg border border-blue-200 p-2 text-blue-600 hover:bg-blue-50"
                       >
-                        <Pencil size={15} />
+                        <Pencil size={15} aria-hidden="true" />
                       </button>
 
                       <button
-                        onClick={() => deleteUser(user)}
+                        type="button"
+                        onClick={() => requestDeleteUser(user)}
                         disabled={user.id === currentAdminId}
+                        aria-label={
+                          user.id === currentAdminId
+                            ? `Tidak dapat menghapus akun sendiri: ${user.name}`
+                            : `Hapus pengguna ${user.name}`
+                        }
+                        className="admin-icon-btn admin-icon-btn--danger"
                         title={
                           user.id === currentAdminId
-                            ? "Tidak dapat menghapus akun sendiri"
+                            ? "Akun aktif tidak dapat dihapus"
                             : "Hapus pengguna"
                         }
-                        className="rounded-lg border border-red-200 p-2 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-30"
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={15} aria-hidden="true" />
                       </button>
                     </div>
                   </td>
                 </tr>
               ))}
 
-              {filteredUsers.length === 0 && (
+              {filteredUsers.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={8}
-                    className="px-5 py-12 text-center text-gray-500"
-                  >
-                    <Users
-                      size={32}
-                      className="mx-auto mb-3 text-gray-300"
-                    />
-                    Tidak ada pengguna yang ditemukan.
+                  <td colSpan={8}>
+                    <div className="admin-empty-state">
+                      <Users
+                        size={28}
+                        style={{ margin: "0 auto", color: "var(--admin-muted)" }}
+                        aria-hidden="true"
+                      />
+                      <strong>
+                        {users.length === 0
+                          ? "Belum ada akun pengguna terdaftar"
+                          : "Tidak ada pengguna yang cocok dengan filter"}
+                      </strong>
+                      <p>
+                        {users.length === 0
+                          ? "Tambahkan akun pengguna untuk memberikan akses ke SIPERFA-PNL."
+                          : "Ubah kata kunci pencarian atau pilih peran lain."}
+                      </p>
+                      {users.length > 0 && hasActiveFilter ? (
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                          className="admin-btn admin-btn--secondary admin-btn--sm mt-3"
+                        >
+                          Hapus pencarian dan filter
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
-              )}
+              ) : null}
             </tbody>
           </table>
         </div>
 
-        <div className="border-t border-gray-100 px-5 py-4 text-xs text-gray-500">
+        <p className="mt-3 text-xs text-[#737373]">
           Menampilkan {filteredUsers.length} dari {users.length} pengguna.
+        </p>
+        <div className="admin-pagination">
+          <PaginationControls
+            currentPage={currentPage}
+            totalItems={filteredUsers.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            itemLabel="pengguna"
+            variant="admin"
+          />
         </div>
       </section>
 
       {/* MODAL TAMBAH DAN EDIT */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4">
-          <div className="my-5 w-full max-w-lg rounded-2xl bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b p-5">
+      <dialog
+        ref={formDialogRef}
+        aria-labelledby="admin-user-form-title"
+        className="admin-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          setModalOpen(false);
+        }}
+        onClose={() => setModalOpen(false)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setModalOpen(false);
+        }}
+      >
+        {modalOpen ? (
+          <div className="admin-dialog__card admin-dialog__card--md">
+            <div className="admin-dialog__header">
               <div>
-                <h3 className="text-lg font-bold text-gray-800">
+                <h2 id="admin-user-form-title">
                   {editing ? "Edit Pengguna" : "Tambah Pengguna"}
-                </h3>
-                <p className="text-sm text-gray-500">
-                  Lengkapi informasi akun pengguna.
-                </p>
+                </h2>
+                <p>Lengkapi informasi akun pengguna.</p>
               </div>
 
               <button
+                type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-2 text-gray-500 hover:bg-gray-100"
+                aria-label="Tutup formulir pengguna"
+                ref={formCloseRef}
+                className="admin-icon-btn"
               >
-                <X size={19} />
+                <X size={18} aria-hidden="true" />
               </button>
             </div>
 
-            <form onSubmit={saveUser} className="space-y-4 p-5">
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Nama Lengkap *
-                </label>
-                <input
-                  required
-                  value={form.name}
-                  onChange={(e) =>
-                    setForm({ ...form, name: e.target.value })
-                  }
-                  placeholder="Masukkan nama lengkap"
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Email *
-                </label>
-                <input
-                  required
-                  type="email"
-                  value={form.email}
-                  onChange={(e) =>
-                    setForm({ ...form, email: e.target.value })
-                  }
-                  placeholder="nama@pnl.ac.id"
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Role Pengguna *
-                </label>
-                <select
-                  required
-                  value={form.role}
-                  disabled={editing?.id === currentAdminId}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      role: e.target.value as UserRole,
-                    })
-                  }
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500 disabled:bg-gray-100"
-                >
-                  {roleOptions.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-
-                {editing?.id === currentAdminId && (
-                  <p className="mt-1 text-xs text-orange-600">
-                    Role akun Admin yang sedang digunakan tidak dapat diubah.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label className="mb-1.5 flex items-center gap-2 text-sm font-medium text-gray-700">
-                  <KeyRound size={15} />
-                  {editing
-                    ? "Password Baru (Opsional)"
-                    : "Password *"}
-                </label>
-
-                <input
-                  type="password"
-                  required={!editing}
-                  minLength={8}
-                  autoComplete="new-password"
-                  value={form.password}
-                  onChange={(e) =>
-                    setForm({ ...form, password: e.target.value })
-                  }
-                  placeholder={
-                    editing
-                      ? "Kosongkan jika tidak ingin mengubah password"
-                      : "Minimal 8 karakter"
-                  }
-                  className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-blue-500"
-                />
-
-                {editing && (
-                  <p className="mt-1 text-xs text-gray-400">
-                    Password lama tidak ditampilkan. Isi hanya jika ingin menggantinya.
-                  </p>
-                )}
-              </div>
-
-              {error && (
-                <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                  {error}
+            <form onSubmit={saveUser} style={{ display: "contents" }}>
+              <div className="admin-dialog__body">
+                <div className="admin-field">
+                  <label htmlFor="admin-user-name">Nama Lengkap *</label>
+                  <input
+                    id="admin-user-name"
+                    required
+                    value={form.name}
+                    onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    placeholder="Masukkan nama lengkap"
+                    className="admin-input"
+                  />
                 </div>
-              )}
 
-              <div className="flex justify-end gap-3 border-t pt-4">
+                <div className="admin-field">
+                  <label htmlFor="admin-user-email">Email *</label>
+                  <input
+                    id="admin-user-email"
+                    required
+                    type="email"
+                    value={form.email}
+                    onChange={(e) =>
+                      setForm({ ...form, email: e.target.value })
+                    }
+                    placeholder="nama@pnl.ac.id"
+                    className="admin-input"
+                  />
+                </div>
+
+                <div className="admin-field">
+                  <label htmlFor="admin-user-role">Role Pengguna *</label>
+                  <select
+                    id="admin-user-role"
+                    required
+                    value={form.role}
+                    disabled={editing?.id === currentAdminId}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        role: e.target.value as UserRole,
+                      })
+                    }
+                    className="admin-select"
+                  >
+                    {roleOptions.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {editing?.id === currentAdminId ? (
+                    <p className="admin-field__hint" style={{ color: "#8f5c10" }}>
+                      Role akun Admin yang sedang digunakan tidak dapat diubah.
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="admin-field">
+                  <label
+                    htmlFor="admin-user-password"
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <KeyRound size={14} aria-hidden="true" />
+                    {editing ? "Password Baru (Opsional)" : "Password *"}
+                  </label>
+
+                  <input
+                    id="admin-user-password"
+                    type="password"
+                    required={!editing}
+                    minLength={8}
+                    autoComplete="new-password"
+                    value={form.password}
+                    onChange={(e) =>
+                      setForm({ ...form, password: e.target.value })
+                    }
+                    placeholder={
+                      editing
+                        ? "Kosongkan jika tidak ingin mengubah password"
+                        : "Minimal 8 karakter"
+                    }
+                    className="admin-input"
+                  />
+
+                  {editing ? (
+                    <p className="admin-field__hint">
+                      Password lama tidak ditampilkan. Isi hanya jika ingin
+                      menggantinya.
+                    </p>
+                  ) : null}
+                </div>
+
+                {error ? (
+                  <div className="admin-alert admin-alert--error" role="alert">
+                    {error}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="admin-dialog__footer">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50"
+                  className="admin-btn admin-btn--secondary"
                 >
                   Batal
                 </button>
@@ -765,11 +873,11 @@ export default function UserManager({
                 <button
                   disabled={loading}
                   type="submit"
-                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                  className="admin-btn admin-btn--primary"
                 >
-                  {loading && (
-                    <RefreshCw size={15} className="animate-spin" />
-                  )}
+                  {loading ? (
+                    <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
+                  ) : null}
                   {loading
                     ? "Menyimpan..."
                     : editing
@@ -779,44 +887,63 @@ export default function UserManager({
               </div>
             </form>
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
+        ) : null}
+      </dialog>
 
-function StatCard({
-  title,
-  value,
-  icon,
-  color,
-}: {
-  title: string;
-  value: number;
-  icon: React.ReactNode;
-  color: "blue" | "green" | "purple" | "orange";
-}) {
-  const colorClasses = {
-    blue: "bg-blue-50 text-blue-600",
-    green: "bg-green-50 text-green-600",
-    purple: "bg-purple-50 text-purple-600",
-    orange: "bg-orange-50 text-orange-600",
-  };
-
-  return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-gray-500">{title}</p>
-          <p className="mt-2 text-3xl font-bold text-gray-800">
-            {value}
-          </p>
-        </div>
-
-        <div className={`rounded-xl p-3 ${colorClasses[color]}`}>
-          {icon}
-        </div>
-      </div>
-    </div>
+      {/* MODAL KONFIRMASI HAPUS */}
+      <dialog
+        ref={deleteDialogRef}
+        aria-labelledby="admin-user-delete-title"
+        aria-describedby="admin-user-delete-description"
+        className="admin-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          setDeleteTarget(null);
+        }}
+        onClose={() => setDeleteTarget(null)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setDeleteTarget(null);
+        }}
+      >
+        {deleteTarget ? (
+          <div className="admin-dialog__card admin-dialog__card--sm">
+            <div className="admin-dialog__header">
+              <div>
+                <h2 id="admin-user-delete-title">
+                  Hapus akun {deleteTarget.name}?
+                </h2>
+              </div>
+            </div>
+            <div className="admin-dialog__body">
+              <p
+                id="admin-user-delete-description"
+                className="text-sm leading-6 text-[#263238]"
+              >
+                Akun yang masih memiliki riwayat tidak dapat dihapus. Tindakan
+                ini tidak dapat dibatalkan.
+              </p>
+            </div>
+            <div className="admin-dialog__footer">
+              <button
+                ref={cancelDeleteRef}
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                className="admin-btn admin-btn--secondary"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void confirmDeleteUser()}
+                disabled={deleting}
+                className="admin-btn admin-btn--danger"
+              >
+                {deleting ? "Menghapus akun..." : "Hapus akun"}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
+    </>
   );
 }

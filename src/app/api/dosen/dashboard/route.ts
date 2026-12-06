@@ -1,5 +1,5 @@
 ﻿import { NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { getDosenDashboardOverview } from "@/lib/dashboard-queries";
 import { getSessionUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -22,48 +22,13 @@ export async function GET() {
       );
     }
 
-    const [
-      total,
-      menunggu,
-      diproses,
-      selesai,
-      ditolak,
-      recentComplaints,
-    ] = await Promise.all([
-      prisma.complaint.count(),
-      prisma.complaint.count({ where: { status: "MENUNGGU" } }),
-      prisma.complaint.count({ where: { status: "DIPROSES" } }),
-      prisma.complaint.count({ where: { status: "SELESAI" } }),
-      prisma.complaint.count({ where: { status: "DITOLAK" } }),
-      prisma.complaint.findMany({
-        take: 5,
-        orderBy: { createdAt: "desc" },
-        include: {
-          reporter: {
-            select: { name: true },
-          },
-          facility: {
-            select: { name: true },
-          },
-        },
-      }),
-    ]);
+    const overview = await getDosenDashboardOverview();
 
-    return NextResponse.json(
-      {
-        total,
-        menunggu,
-        diproses,
-        selesai,
-        ditolak,
-        recentComplaints,
+    return NextResponse.json(overview, {
+      headers: {
+        "Cache-Control": "no-store, max-age=0",
       },
-      {
-        headers: {
-          "Cache-Control": "no-store, max-age=0",
-        },
-      }
-    );
+    });
   } catch (error) {
     console.error("DOSEN DASHBOARD ERROR:", error);
 

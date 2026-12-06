@@ -3,8 +3,9 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
@@ -21,17 +22,29 @@ enum ComplaintStatus {
   DITOLAK
 }
 
+enum ComplaintMediaType {
+  PHOTO
+  VIDEO
+}
+
+enum ComplaintMediaStage {
+  BEFORE
+  AFTER
+}
+
 model User {
   id            String         @id @default(cuid())
   name          String
   email         String         @unique
-  password      String
+  password      String?
+  supabaseAuthId String?        @unique @db.Uuid
   role          Role           @default(MAHASISWA)
   createdAt     DateTime       @default(now())
 
   complaints    Complaint[]    @relation("Reporter")
   assignments   Complaint[]    @relation("Technician")
   notifications Notification[]
+  mediaUploads  ComplaintMedia[] @relation("MediaUploader")
 }
 
 model Facility {
@@ -72,6 +85,7 @@ model Complaint {
 
   notifications    Notification[]
   activities       ComplaintActivity[]
+  media            ComplaintMedia[]
 }
 
 model Notification {
@@ -109,4 +123,30 @@ model ComplaintActivity {
   createdAt   DateTime  @default(now())
 
   @@index([complaintId, createdAt])
+}
+
+model ComplaintMedia {
+  id           String              @id @default(cuid())
+  complaintId  String
+  complaint    Complaint           @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  uploadedById String
+  uploadedBy   User                @relation("MediaUploader", fields: [uploadedById], references: [id])
+
+  bucket       String
+  storagePath  String              @unique
+  mediaType    ComplaintMediaType
+  stage        ComplaintMediaStage @default(BEFORE)
+  mimeType     String
+  originalName String
+  sizeBytes    Int
+  caption      String?             @db.Text
+  checksum     String?
+
+  createdAt    DateTime            @default(now())
+
+  @@index([complaintId, stage, createdAt])
+  @@index([complaintId, stage, checksum])
+  @@index([complaintId, createdAt])
+  @@index([uploadedById])
 }

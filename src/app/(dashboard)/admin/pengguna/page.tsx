@@ -1,79 +1,36 @@
-﻿import DashboardShell from "@/components/dashboard-shell";
+﻿import Link from "next/link";
 import UserManager from "./user-manager";
-import { cookies, headers } from "next/headers";
-import { verifyToken } from "@/lib/auth";
-import { redirect } from "next/navigation";
+import { requireDashboardRole } from "@/lib/dashboard-guard";
+import { getAdminUsers } from "@/lib/dashboard-queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get("siperfa-token")?.value;
+  const admin = await requireDashboardRole("ADMIN");
 
-  if (!token) {
-    redirect("/login");
-  }
-
-  const admin = await verifyToken(token);
-
-  if (!admin || admin.role !== "ADMIN" || typeof admin.id !== "string") {
-    redirect("/login");
-  }
-
-  const requestHeaders = await headers();
-  const host = requestHeaders.get("host");
-  const protocol =
-    requestHeaders.get("x-forwarded-proto") ||
-    (process.env.VERCEL ? "https" : "http");
-
-  if (!host) {
-    throw new Error("Host request tidak ditemukan");
-  }
-
-  const response = await fetch(
-    `${protocol}://${host}/api/pengguna`,
-    {
-      method: "GET",
-      headers: {
-        cookie: requestHeaders.get("cookie") || "",
-      },
-      cache: "no-store",
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(
-      `Gagal mengambil data pengguna: ${response.status}`
-    );
-  }
-
-  const payload = await response.json();
-
-  if (!Array.isArray(payload.users)) {
-    throw new Error("Format data pengguna tidak valid");
-  }
-
-  const initialUsers = payload.users.map((user: any) => ({
-    ...user,
-    createdAt: new Date(user.createdAt).toISOString(),
-  }));
+  const initialUsers = await getAdminUsers();
 
   return (
-    <DashboardShell role="admin">
-      <div className="page-head">
-        <div>
-          <div className="eyebrow">MANAJEMEN AKUN</div>
+    <>
+      <header className="admin-page-head">
+        <div className="admin-page-head__copy">
+          <nav className="admin-breadcrumb" aria-label="Breadcrumb">
+            <Link href="/admin">Ringkasan</Link>
+            <span aria-hidden="true">/</span>
+            <span aria-current="page">Pengguna</span>
+          </nav>
+          <p className="admin-eyebrow">Manajemen akun</p>
           <h1>Data Pengguna</h1>
-          <p>
+          <p className="admin-page-head__desc">
             Kelola akun, informasi pengguna, dan hak akses SIPERFA-PNL.
           </p>
         </div>
-      </div>
+      </header>
 
       <UserManager
         initialUsers={initialUsers}
         currentAdminId={admin.id}
       />
-    </DashboardShell>
+    </>
   );
 }

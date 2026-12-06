@@ -9,13 +9,23 @@
     "lint": "next lint",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
-    "prisma:studio": "prisma studio"
+    "admin:create": "tsx scripts/create-initial-admin.ts",
+    "account:create": "tsx scripts/create-role-account.ts",
+    "prisma:studio": "prisma studio",
+    "test:media": "tsx scripts/test-media-validation.ts",
+    "test:teknisi": "tsx scripts/test-teknisi-authorization.ts",
+    "test:roles": "tsx scripts/test-cross-role-policy.ts",
+    "test:before-after": "tsx scripts/test-before-after-regression.ts",
+    "test:account-bootstrap": "tsx scripts/test-role-account-bootstrap.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/postcss": "^4.3.5",
     "@vercel/blob": "^2.9.0",
     "bcryptjs": "^3.0.2",
+    "framer-motion": "^14.14.0",
     "jose": "^6.1.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
@@ -24,6 +34,7 @@
     "postcss": "^8.5.33",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
+    "server-only": "^0.0.1",
     "tailwindcss": "^4.3.5",
     "xlsx": "^0.18.5"
   },
@@ -36,4 +47,3 @@
     "typescript": "^5.7.2"
   }
 }
-

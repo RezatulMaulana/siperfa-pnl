@@ -38,7 +38,10 @@ const menus: any = {
 
   dosen: [
     ["Dashboard", "/dosen", LayoutDashboard],
+    ["Buat Pengaduan", "/dosen/buat-pengaduan", PlusCircle],
+    ["Pengaduan Saya", "/dosen/pengaduan-saya", ClipboardList],
     ["Monitoring Pengaduan", "/dosen/monitoring", ChartNoAxesCombined],
+    ["Notifikasi", "/dosen/notifikasi", Bell],
   ],
 
   teknisi: [
@@ -117,9 +120,18 @@ export default function Sidebar({
             width: "100%",
             cursor: "pointer",
           }}
-          onClick={() => {
-            localStorage.removeItem("siperfa-user");
-            router.push("/login");
+          onClick={async () => {
+            try {
+              await fetch("/api/auth/logout", {
+                method: "POST",
+                cache: "no-store",
+              });
+            } catch (error) {
+              console.error("Gagal mengakhiri sesi:", error);
+            }
+
+            router.replace("/login");
+            router.refresh();
           }}
         >
           <LogOut size={17} />

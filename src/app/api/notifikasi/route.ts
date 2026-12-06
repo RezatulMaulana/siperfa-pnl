@@ -1,5 +1,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
+import { getUserNotifications } from "@/lib/dashboard-queries";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/session";
 
@@ -41,7 +42,7 @@ async function readBody(request: NextRequest) {
 }
 
 // GET: Mengambil notifikasi milik pengguna yang login.
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const user = await getSessionUser();
 
@@ -52,32 +53,16 @@ export async function GET() {
       );
     }
 
-    const [notifications, unreadCount] = await Promise.all([
-      prisma.notification.findMany({
-        where: {
-          userId: user.id,
-        },
-        include: {
-          complaint: {
-            select: {
-              id: true,
-              title: true,
-              status: true,
-            },
-          },
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
-      }),
+    const rawLimit = request.nextUrl.searchParams.get("limit");
+    const parsedLimit = rawLimit ? Number.parseInt(rawLimit, 10) : 100;
+    const limit = Number.isFinite(parsedLimit) && parsedLimit > 0
+      ? Math.min(parsedLimit, 100)
+      : 100;
 
-      prisma.notification.count({
-        where: {
-          userId: user.id,
-          isRead: false,
-        },
-      }),
-    ]);
+    const { notifications, unreadCount } = await getUserNotifications(
+      user.id,
+      limit
+    );
 
     return NextResponse.json(
       {
